@@ -50,6 +50,16 @@ private func call(_ id: Int, _ tool: String, _ arguments: String = "{}") -> Stri
     #"{"jsonrpc":"2.0","id":\#(id),"method":"tools/call","params":{"name":"\#(tool)","arguments":\#(arguments)}}"#
 }
 
+private let clientCapabilities = #""io.modelcontextprotocol/clientCapabilities":{}"#
+
+private func version(_ version: String) -> String { #""io.modelcontextprotocol/protocolVersion":"\#(version)""# }
+
+/// A request as of 2026-07-28: it says itself which version it is in and who asks.
+private func stateless(_ id: Int, _ method: String, _ params: String = "", client: String = "new-agent") -> String {
+    let meta = #"{\#(version("2026-07-28")),\#(clientCapabilities),"io.modelcontextprotocol/clientInfo":{"name":"\#(client)","version":"1"}}"#
+    return #"{"jsonrpc":"2.0","id":\#(id),"method":"\#(method)","params":{"_meta":\#(meta)\#(params)}}"#
+}
+
 @Suite struct AgentRelayTests {
     @Test("The handshake keeps a version both sides know")
     func handshake() {
@@ -111,6 +121,108 @@ private func call(_ id: Int, _ tool: String, _ arguments: String = "{}") -> Stri
         let answer = try await lines.answer(1)
         #expect(answer.isError)
         #expect(answer.text.contains("Settings"))
+    }
+
+    private func freshRelay() -> (AgentRelay, Lines) {
+        let lines = Lines()
+        return (AgentRelay(url: socketURL()) { lines.add($0) }, lines)
+    }
+
+    @Test("Without a handshake an agent can ask what Skyfall is")
+    func discover() throws {
+        let (relay, lines) = freshRelay()
+        relay.receive(stateless(1, "server/discover"))
+        let result = try #require(lines.messages.last?["result"] as? [String: Any])
+        #expect(result["supportedVersions"] as? [String] == ["2026-07-28"])
+        #expect((result["capabilities"] as? [String: Any])?["tools"] != nil)
+        #expect((result["instructions"] as? String)?.isEmpty == false)
+    }
+
+    @Test("Every result without a handshake has what 2026-07-28 requires", arguments: [
+        ("server/discover", "", true), ("tools/list", "", true),
+        ("tools/call", #","name":"click","arguments":{}"#, false), ("tools/call", #","name":"look""#, false),
+    ])
+    func statelessResult(method: String, params: String, cached: Bool) async throws {
+        let (relay, lines) = freshRelay()
+        relay.receive(stateless(1, method, params))
+        for _ in 0..<500 where lines.messages.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        let result = try #require(lines.messages.last?["result"] as? [String: Any])
+        #expect(result["resultType"] as? String == "complete")
+        let server = (result["_meta"] as? [String: Any])?["io.modelcontextprotocol/serverInfo"] as? [String: Any]
+        #expect(server?["name"] as? String == "skyfall")
+        #expect(server?["version"] is String)
+        #expect((result["ttlMs"] as? Int ?? -1 >= 0) == cached)
+        #expect((result["cacheScope"] as? String == "public") == cached)
+    }
+
+    @Test("A version Skyfall does not speak is refused with the ones it does", arguments: [
+        ("server/discover", "2099-01-01"), ("tools/list", "1900-01-01"), ("tools/call", "2025-11-25"),
+    ])
+    func unknownVersion(method: String, asked: String) throws {
+        let (relay, lines) = freshRelay()
+        relay.receive(#"{"jsonrpc":"2.0","id":7,"method":"\#(method)","params":{"_meta":{\#(version(asked)),\#(clientCapabilities)}}}"#)
+        #expect(lines.messages.last?["id"] as? Int == 7)
+        let error = try #require(lines.messages.last?["error"] as? [String: Any])
+        #expect(error["code"] as? Int == -32022)
+        let data = error["data"] as? [String: Any]
+        #expect(data?["supported"] as? [String] == ["2026-07-28"])
+        #expect(data?["requested"] as? String == asked)
+    }
+
+    @Test("A request without the metadata it needs, or for what is gone, gets an error", arguments: [
+        (#"{"jsonrpc":"2.0","id":1,"method":"server/discover"}"#, -32602),
+        (#"{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{\#(version("2026-07-28"))}}}"#, -32602),
+        (#"{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{\#(clientCapabilities)}}}"#, -32602),
+        (stateless(1, "tools/call", #","name":"approve""#), -32602),
+        (stateless(1, "ping"), -32601),
+    ])
+    func statelessErrors(line: String, code: Int) {
+        let (relay, lines) = freshRelay()
+        relay.receive(line)
+        #expect((lines.messages.last?["error"] as? [String: Any])?["code"] as? Int == code)
+    }
+
+    @Test("The handshake still works after a look at the new version, and never gives that one")
+    func handshakeAfterDiscover() throws {
+        let (relay, lines) = freshRelay()
+        relay.receive(stateless(1, "server/discover"))
+        relay.receive(#"{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2026-07-28"}}"#)
+        #expect((lines.messages.last?["result"] as? [String: Any])?["protocolVersion"] as? String == "2025-11-25")
+        // Some other metadata does not make it a request of the new version.
+        relay.receive(#"{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{"_meta":{"progressToken":1}}}"#)
+        let result = try #require(lines.messages.last?["result"] as? [String: Any])
+        #expect(result["tools"] != nil)
+        #expect(result["resultType"] == nil)
+    }
+
+    @Test("The app sees an agent that makes no handshake, and each call has its own name")
+    func statelessPresence() async throws {
+        let url = socketURL()
+        let calls = Calls()
+        let server = AgentServer(url: url) { call in
+            calls.add(call, 1)
+            if call.tool == .connect { while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)) } }
+            calls.add(call, -1)
+            return AgentReply("")
+        }
+        #expect(server.start())
+        defer { server.stop() }
+        let relay = AgentRelay(url: url, directory: "/tmp/project", retryMs: 20) { _ in }
+        defer { relay.stopAll() }
+        relay.receive(#"{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{\#(version("2099-01-01")),\#(clientCapabilities)}}}"#)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(calls.present == 0)
+
+        relay.receive(stateless(2, "tools/list"))
+        try await calls.wait { $0.present == 1 }
+        #expect(calls.last?.client == "new-agent")
+        let session = try #require(calls.last?.session)
+
+        relay.receive(stateless(3, "tools/call", #","name":"look""#, client: "other-agent"))
+        try await calls.wait { $0.last?.tool == .look }
+        #expect(calls.last?.client == "other-agent")
+        #expect(calls.last?.session == session)
+        #expect(calls.present == 1)
     }
 
     @Test("The app sees an agent from its start to its end, and again after the app was away")
