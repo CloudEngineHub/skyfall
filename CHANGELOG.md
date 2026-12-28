@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Peel Listen speech engine (optional, English only):** a 71 MB model that uses less memory
+  than Parakeet, is faster, and did better on short commands in noise in our tests. Choose it
+  in Settings › Voice or during setup. Parakeet stays the default.
+- **Settings › Models has a view for each kind of model:** the language model, speech
+  recognition and spoken replies. Speech engines are one list, where you download one and
+  change to it. Setup and Settings now say which languages Parakeet understands.
+- **Fix:** Settings › Voice no longer lets you choose a speech engine whose model is not
+  downloaded, which ended in an error.
+- **Korean:** Settings › General › Interface Language has Korean. Skyfall follows macOS
+  there, so on a Mac in Korean it is on from the start.
+- **Fix:** Hold-to-talk captures Option-Space and releases the microphone when you let go,
+  without typing a space into the app you are using.
 - **"Ignore sound from this Mac" works with any microphone:** until now it did nothing with a
   USB or Bluetooth microphone chosen in Settings. Skyfall now takes most of a video or of
   its own replies out of that microphone's sound itself, on this Mac. Speak louder than the
@@ -28,6 +40,16 @@
   remitente", "Reiniciar", "Cerrar cuenta", "Reservar", "Suscribirse" and others.
 - **Fix:** "Montre-moi mon panier" points at the cart, as "Show me…" does, instead of
   clicking it.
+- **Fix:** dragging the bar to the top of the screen while the card closes no longer cuts
+  the card off; the bar moves up once the card is gone.
+- **Fix:** a scroll goes to the window you work in, not to a small helper window of the same app.
+- **Fix:** clicks open projects in IntelliJ IDEA and work in other apps that ignored them,
+  and a visible row of a list gets a real mouse click.
+- **More commands Skyfall won't type:** a download that is saved and then run, text decoded
+  with `base64` and run, shell commands inside `osascript`, `find … -delete`, and `diskutil`
+  commands that erase a disk.
+- **Open and quit apps in Chinese:** "打开微信", "切换到 Safari", "退出微信".
+- **Fix:** Chinese labels with an icon beside them are found in apps that draw their own controls.
 
 ## 0.4.0 — 2026-12-25
 

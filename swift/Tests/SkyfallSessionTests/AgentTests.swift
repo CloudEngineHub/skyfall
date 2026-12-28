@@ -753,6 +753,27 @@ private func stateless(_ id: Int, _ method: String, _ params: String = "", clien
         #expect(try await setup.lines.answer(1).isError)
     }
 
+    @Test("A confirmed button is clicked beside another of its name, unless that one is new", arguments: [true, false])
+    func confirmedTwin(wasThere: Bool) async throws {
+        let setup = try Setup(AgentSettings(isOn: true, asksForEachApp: false))
+        setup.harness.enableLive()
+        let url = SkyfallCore.repoRoot().appendingPathComponent("tests/fixtures/skyfall_fixture_tree.txt")
+        let elements = try parseTreeFile(url)
+        let target = try #require(elements.first { $0.label == "Move to Trash" })
+        var twin = target
+        twin.y += 140
+        setup.harness.probe.setElements(wasThere ? elements + [twin] : elements)
+        try await setup.click(1, "Move to Trash")
+        try await setup.wait(for: Self.isConfirm)
+        setup.harness.probe.setElements(elements + [twin])
+        setup.click()
+        #expect(setup.harness.driver.confirmPendingRequest())
+        let answer = try await setup.lines.answer(1)
+        #expect(answer.isError == !wasThere, "\(answer.text)")
+        let click = "mouseDown \(Int(target.center.x)),\(Int(target.center.y))"
+        #expect(setup.harness.poster.events.contains(click) == wasThere)
+    }
+
     @Test("The owner's own request is not made stricter")
     func ownRequest() async throws {
         let setup = try Setup(policy: .neverAsk)
