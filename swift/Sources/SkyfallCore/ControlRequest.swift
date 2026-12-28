@@ -4,14 +4,21 @@ import Foundation
 /// a search box is not a request to open a URL or to press Return.
 struct ControlWords: Sendable {
     let commands: CommandWords
-    let whichButton: String
-    let whichField: String
 }
 
+/// The control a rule chose by itself. When it cannot tell which one is meant,
+/// it leaves the request to the rules and the model that can ask.
 public enum ControlRequest: Sendable {
     case button(String)
     case textField(inBrowser: Bool)
     case searchField
+    /// The field that has the focus, whatever other fields there are.
+    case focusedField(inBrowser: Bool)
+
+    public var isAtCursor: Bool {
+        if case .focusedField = self { return true }
+        return false
+    }
 
     private func matches(_ element: Element) -> Bool {
         guard element.enabled, element.menu == nil, element.on == nil, element.width > 0, element.height > 0
@@ -19,7 +26,7 @@ public enum ControlRequest: Sendable {
         switch self {
         case .button(let name):
             return element.role == "AXButton" && normalizeLabel(element.label) == name
-        case .textField:
+        case .textField, .focusedField:
             return (isTextField(element.role) || element.role == SECURE_TEXT_ROLE)
                 && !isAddressBarLabel(element.label)
         case .searchField:
@@ -34,24 +41,30 @@ public enum ControlRequest: Sendable {
         if info.secure { return false }
         guard Set(words(element.label)).isDisjoint(with: ["address", "adresse", "url", "otp", "pin", "cvv", "cvc"])
         else { return false }
-        if case .textField(inBrowser: false) = self { return true }
-        return element.ref == nil || info.inPage
+        switch self {
+        case .textField(inBrowser: false), .focusedField(inBrowser: false): return true
+        default: return element.ref == nil || info.inPage
+        }
     }
 
-    fileprivate func candidates(in elements: [Element]) -> [Element] { elements.filter(matches) }
-
-    fileprivate func action(on target: Element, payload: String) -> PlannedAction? {
-        guard eligible(target) else { return nil }
-        if case .button = self { return .click(element: target, x: target.center.x, y: target.center.y) }
-        return .type(text: payload, into: target)
+    /// The only control on screen that fits the request.
+    fileprivate func target(in elements: [Element]) -> Element? {
+        let choices = elements.filter(matches)
+        guard choices.count == 1, eligible(choices[0]) else { return nil }
+        return choices[0]
     }
 
     /// A second field can invalidate "type" even if its label differs.
-    /// Repeat the rule's selection on the live tree before writing.
-    public func recheck(_ target: Element, in elements: [Element]) -> Element? {
-        let choices = candidates(in: elements)
-        guard choices.count == 1, let current = choices.first, eligible(current),
-            target.label == current.label, target.dialog == current.dialog,
+    /// Repeat the rule's selection before writing: on the live tree, or for
+    /// the focused field on the one that has the focus now.
+    public func recheck(_ target: Element, in elements: [Element], focused: Element?) -> Element? {
+        if case .focusedField = self {
+            guard let focused, self.target(in: [focused]) != nil,
+                case .found = relocateExactly(target, in: [focused])
+            else { return nil }
+            return target
+        }
+        guard let current = self.target(in: elements), target.label == current.label, target.dialog == current.dialog,
             case .found = relocateExactly(target, in: [current])
         else { return nil }
         return current
@@ -60,41 +73,48 @@ public enum ControlRequest: Sendable {
 
 func controlPlan(_ args: ActArgs, elements: [Element], frontApp: FrontAppInfo?, keymap: Keymap?) -> InstantPlan? {
     let task = withoutPoliteOpening(args.task)
+    let elements = elements + args.overflow
+    func plan(_ control: ControlRequest, _ action: PlannedAction) -> InstantPlan {
+        InstantPlan(steps: [action], continues: false, note: nil, requiredControl: control)
+    }
     for language in Language.all {
         guard let controls = language.controlCommands, let command = controls.commands.english(for: task) else { continue }
-        let control: ControlRequest
-        let payload: String
-        let question: String
         if command.hasPrefix("click the button ") {
-            payload = withoutPoliteEnding(String(command.dropFirst("click the button ".count)))
-            control = .button(normalizeLabel(payload))
-            question = controls.whichButton
-        } else {
-            guard let frontApp, !isTerminalApp(frontApp.name, bundleId: frontApp.bundleId),
-                !runsCode(name: frontApp.name, bundleId: frontApp.bundleId)
-            else { return nil }
-            let browser = frontApp.bundleId.map { keymap?.browsers.contains($0) == true } ?? false
-            if command.hasPrefix("search for "), browser {
-                control = .searchField
-                payload = String(command.dropFirst("search for ".count))
-            } else if command.hasPrefix("type ") {
-                control = .textField(inBrowser: browser)
-                payload = String(command.dropFirst("type ".count))
-            } else {
+            let name = normalizeLabel(withoutPoliteEnding(String(command.dropFirst("click the button ".count))))
+            let control = ControlRequest.button(name)
+            guard !name.isEmpty, let target = control.target(in: elements) else { return nil }
+            return plan(control, .click(element: target, x: target.center.x, y: target.center.y))
+        }
+        guard let frontApp, !isTerminalApp(frontApp.name, bundleId: frontApp.bundleId),
+            !runsCode(name: frontApp.name, bundleId: frontApp.bundleId)
+        else { return nil }
+        let browser = frontApp.bundleId.map { keymap?.browsers.contains($0) == true } ?? false
+        let verb = command.hasPrefix("type ") ? "type " : "search for "
+        guard command.hasPrefix(verb), verb == "type " || browser else { return nil }
+        let text = String(command.dropFirst(verb.count))
+        guard text.first?.isWhitespace == false, !text.hasSuffix("?"), text.count <= 256,
+            text.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil
+        else { return nil }
+        var control = verb == "type " ? ControlRequest.textField(inBrowser: browser) : .searchField
+        var choices = elements
+        if verb == "type " {
+            let focused = args.focused?()
+            if let focused, isTextField(focused.role) || focused.role == SECURE_TEXT_ROLE {
+                control = .focusedField(inBrowser: browser)
+                // The walk of the screen leaves out a field without a name.
+                if case .found(let walked) = relocateExactly(focused, in: elements) {
+                    choices = [walked]
+                } else {
+                    choices = [focused]
+                }
+            } else if !browser, focused == nil || focused?.role == "AXWebArea" {
+                // The body of a message can be a page, and a page takes a
+                // while to say where the cursor is. The one field with a name,
+                // such as the subject, is not the place then.
                 return nil
             }
-            guard payload.first?.isWhitespace == false, !payload.hasSuffix("?") else { return nil }
-            question = controls.whichField
         }
-        guard !payload.isEmpty, payload.count <= 256,
-            payload.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil
-        else { return nil }
-        let choices = control.candidates(in: elements + args.overflow)
-        guard let target = choices.first else { return nil }
-        guard choices.count == 1, let action = control.action(on: target, payload: payload) else {
-            return InstantPlan(steps: [.ask(question: question)], continues: false, note: nil, requiredControl: control)
-        }
-        return InstantPlan(steps: [action], continues: false, note: nil, requiredControl: control)
+        return control.target(in: choices).map { plan(control, .type(text: text, into: $0)) }
     }
     return nil
 }

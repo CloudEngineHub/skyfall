@@ -60,9 +60,7 @@ extension Language {
                         "entrée", "entree", "retour", "enter", "tab", "tabulation", "espace", "échap", "la touche",
                     ]),
                 fields: ["champ", "barre", "zone", "sur", "dans", "puis", "ensuite", "et", "pas", "then", "and"]
-            ),
-            whichButton: "Quel bouton veux-tu utiliser ?",
-            whichField: "Dans quel champ veux-tu écrire ?"
+            )
         ),
         safety: SafetyWords(
             acts: [

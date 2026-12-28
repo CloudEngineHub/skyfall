@@ -14,10 +14,11 @@ import Testing
     }
 
     private func decide(_ task: String, _ elements: [Element], overflow: [Element] = [],
-                        app: FrontAppInfo? = nil) -> Decision? {
+                        app: FrontAppInfo? = nil, focused: Element? = nil) -> Decision? {
         var args = ActArgs(task: task, treeFile: nil, image: nil, threshold: 0.9, noVision: true,
                            shortlist: nil, model: URL(fileURLWithPath: "/none"), litertLib: nil, dispatchDir: nil)
         args.overflow = overflow
+        args.focused = { focused }
         var timing = Timings()
         return cascadeRules(args, elements: elements, frontApp: app ?? safari, timings: &timing, totalStarted: .now())
     }
@@ -54,7 +55,8 @@ import Testing
     }
 
     @Test func ordinaryTextInMail() throws {
-        let decision = try #require(decide("Tape Bonjour", [item("Message", role: "AXTextArea")], app: mail))
+        let message = item("Message", role: "AXTextArea")
+        let decision = try #require(decide("Tape Bonjour", [message], app: mail, focused: message))
         guard case .type(let text, let field)? = decision.actions.first else { Issue.record("Expected text"); return }
         #expect(field?.label == "Message")
         #expect(text == "Bonjour")
@@ -83,26 +85,58 @@ import Testing
 
     @Test func protectedFields() {
         for field in [item("Mot de passe"), item("Code de vérification"), item("Secret", role: SECURE_TEXT_ROLE)] {
-            guard case .ask? = decide("Tape Test", [field])?.actions.first else { Issue.record("Expected a question"); continue }
+            #expect(decide("Tape Test", [field]) == nil)
+            #expect(decide("Tape Test", [field, item("Message")], app: mail, focused: field) == nil)
         }
     }
 
-    @Test func ambiguousInOverflow() {
+    /// Only the other rules ask in a way the answer can be used.
+    @Test func severalMatchesAreLeftToTheOtherRules() {
         let button = item("OK", role: "AXButton")
-        let decision = decide("Clique sur le bouton OK", [button], overflow: [button])
-        guard case .ask? = decision?.actions.first else { Issue.record("Expected a question"); return }
-        #expect(decision?.requiresAnswer == true)
-        #expect(decision?.isDisputed == false)
-        #expect(decision?.requiredControl == nil)
+        #expect(decide("Clique sur le bouton OK", [button], overflow: [button]) == nil)
+        #expect(decide("Cherche du café", [item("Recherche"), item("Rechercher un magasin")]) == nil)
+        #expect(decide("Tape Bonjour", [item("À"), item("Objet")], app: mail) == nil)
+    }
+
+    @Test func textGoesToTheCursor() throws {
+        let subject = item("Objet")
+        var body = item("where the cursor is", role: "AXTextArea")
+        body.y = 200
+        body.isPointed = true
+        for (focused, fields) in [(body, [subject]), (body, [item("À"), subject]), (subject, [item("À"), subject])] {
+            let decision = try #require(decide("Tape Bonjour", fields, app: mail, focused: focused))
+            guard case .type(let text, let into)? = decision.actions.first else { Issue.record("Expected text"); return }
+            #expect(text == "Bonjour")
+            #expect(into?.label == focused.label)
+            #expect(into?.y == focused.y)
+        }
+        // The body of a message can be a page, which this rule cannot write in.
+        #expect(decide("Tape Bonjour", [subject], app: mail, focused: item("", role: "AXWebArea")) == nil)
+        #expect(decide("Tape Bonjour", [subject], app: mail) == nil)
+        // Nothing to type in has the focus: the one field there is.
+        for role in ["AXWebArea", "AXButton"] {
+            #expect(decide("Tape Bonjour", [subject], focused: item("", role: role))?.actions.count == 1)
+        }
+        #expect(decide("Tape Bonjour", [item("Recherche")], focused: item(address)) == nil)
+    }
+
+    @Test func theCursorMayNotMove() throws {
+        let subject = item("Objet")
+        var to = item("À")
+        to.y = 100
+        let control = try #require(decide("Tape Bonjour", [to, subject], app: mail, focused: subject)?.requiredControl)
+        #expect(control.recheck(subject, in: [to, subject], focused: subject) != nil)
+        #expect(control.recheck(subject, in: [to, subject], focused: to) == nil)
+        #expect(control.recheck(subject, in: [to, subject], focused: nil) == nil)
     }
 
     @Test func changeOfDialogInvalidatesTheChoice() throws {
         let button = item("OK", role: "AXButton", dialog: "Continuer ?")
         let plan = try #require(decide("Clique sur le bouton OK", [button]))
         let control = try #require(plan.requiredControl)
-        #expect(control.recheck(button, in: [button]) != nil)
+        #expect(control.recheck(button, in: [button], focused: nil) != nil)
         var changed = button
         changed.dialog = "Supprimer ce fichier ?"
-        #expect(control.recheck(button, in: [changed]) == nil)
+        #expect(control.recheck(button, in: [changed], focused: nil) == nil)
     }
 }

@@ -214,6 +214,8 @@ public struct ActArgs {
     public var overflow: [Element] = []
     /// Gets an answer while it is written: the whole text so far each time.
     public var answerProgress: ReplyProgress?
+    /// The control that has the focus, read only for a rule that types there.
+    public var focused: (() -> Element?)?
     /// Last live scroll, so "more" / "again" can repeat it.
     public var lastScroll: (direction: Direction, amount: Int)?
 
@@ -1593,12 +1595,8 @@ private func ruleStages(
             task: args.task, stage: .rule, element: nil, click: nil, p: nil,
             timings: timings, note: plan.note
         )
-        if plan.requiredControl != nil, case .ask(let question)? = plan.steps.first {
-            decision.askForClarification(question)
-        } else {
-            decision.actions = plan.steps
-            decision.requiredControl = plan.requiredControl
-        }
+        decision.actions = plan.steps
+        decision.requiredControl = plan.requiredControl
         decision.continues = plan.continues
         if case .click(let element, let x, let y)? = plan.steps.first {
             decision.element = element
