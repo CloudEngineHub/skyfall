@@ -127,6 +127,8 @@ public struct Decision: Sendable {
     /// Only the person can resolve this choice. A generic router miss can
     /// still go to the planner for the first step of a longer request.
     public private(set) var requiresAnswer = false
+    /// A rule that can act only on the control it selected.
+    public internal(set) var requiredControl: ControlRequest?
     /// Two picks disagreed about `element`. The planner may take another first
     /// step ("forward the flight email" opens the email), but not click this.
     public private(set) var isDisputed = false
@@ -288,6 +290,7 @@ struct InstantPlan {
     /// close-window plan presses ⌘W without confirming ("false"). `nil`
     /// keeps the first-action check.
     var confirmation: Bool? = nil
+    var requiredControl: ControlRequest?
 }
 
 /// One command -> its steps. Keymap commands decline when the frontmost app
@@ -451,7 +454,9 @@ func instantPlan(_ args: ActArgs, elements: [Element], keymap: Keymap?, frontApp
         elements.contains(where: { $0.on != nil && AppIndex.joined($0.label) == AppIndex.joined(request.name) }) {
         return nil
     }
-    guard let parse = parseRequest(args.task) else { return nil }
+    guard let parse = parseRequest(args.task) else {
+        return controlPlan(args, elements: elements, frontApp: frontApp, keymap: keymap)
+    }
     switch parse {
     case .single(let command):
         if case .repeatLast = command {
@@ -1334,6 +1339,8 @@ let ADDRESS_BAR_LABELS: Set<String> = [
     "search google or enter address",
     "search with google or enter address", "address bar", "search or type a url",
     "search or type url", "search or enter website name",
+    "barre d adresse et de recherche", "barre d adresse", "champ de recherche intelligente",
+    "recherche ou adresse", "rechercher ou saisir une adresse", "rechercher ou saisir une url",
 ]
 
 /// Words that mark a site's search box, across the languages sites use.
@@ -1588,7 +1595,12 @@ private func ruleStages(
             task: args.task, stage: .rule, element: nil, click: nil, p: nil,
             timings: timings, note: plan.note
         )
-        decision.actions = plan.steps
+        if plan.requiredControl != nil, case .ask(let question)? = plan.steps.first {
+            decision.askForClarification(question)
+        } else {
+            decision.actions = plan.steps
+            decision.requiredControl = plan.requiredControl
+        }
         decision.continues = plan.continues
         if case .click(let element, let x, let y)? = plan.steps.first {
             decision.element = element
