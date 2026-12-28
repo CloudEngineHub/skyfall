@@ -57,10 +57,19 @@ extension Language {
                     "a", "an", "the", "it", "this", "that", "my", "your", "some", "up", "to", "on", "over",
                 ])
                     + CommandWords.each(["tape", "tapez", "taper"], [
-                        "entrée", "entree", "retour", "enter", "tab", "tabulation", "espace", "échap", "la touche",
+                        "entrée", "entree", "retour", "enter", "tab", "tabulation", "espace", "la touche",
+                        "échap", "echap", "échappement", "echappement", "effacer", "supprimer", "suppr",
+                        "flèche", "fleche", "commande", "cmd", "contrôle", "controle", "ctrl", "option", "alt",
+                        "majuscule", "maj",
                     ]),
-                fields: ["champ", "barre", "zone", "sur", "dans", "puis", "ensuite", "et", "pas", "then", "and"]
-            )
+                fields: ["champ", "barre", "zone", "sur", "dans", "puis", "ensuite", "et", "pas", "then", "and"],
+                // "Tape Bonjour, envoie": the message is just "Bonjour".
+                otherVerbs: [
+                    "envoie", "envoyez", "envoyer", "valide", "validez", "valider", "clique", "cliquez", "cliquer",
+                    "appuie", "appuyez", "appuyer", "ouvre", "ouvrez", "ouvrir", "ferme", "fermez", "fermer",
+                ]
+            ),
+            please: frenchPlease
         ),
         safety: SafetyWords(
             acts: [

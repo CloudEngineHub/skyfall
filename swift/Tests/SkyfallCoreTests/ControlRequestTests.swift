@@ -67,10 +67,42 @@ import Testing
         "Clique sur le bouton Absent", "Tape entrée", "Tape Entrée.", "Tape sur le bouton OK",
         "Tape Test puis envoie", "Tape ceci dans le champ Nom", "Cherche des chats sur Google",
         "Cherche du café et appuie sur Entrée", "tape a note to Ana", "tape the box shut",
-        "Tape  entrée", "Tape X\nY", "Tape " + String(repeating: "x", count: 257),
+        "Tape  entrée", "Tape echap", "Tape échappement", "Tape effacer", "Tape suppr", "Tape flèche bas", "Tape commande S",
+        "Tape cmd S", "Tape majuscule", "Tape contrôle C", "Tape Bonjour, envoie", "Tape Bonjour. Envoie !",
+        "Tape Bonjour, appuie sur Entrée", "Tape « Bonjour, envoie » stp",
+        "Tape X\nY", "Tape " + String(repeating: "x", count: 257),
     ])
     func leaveForTheModel(_ request: String) {
         #expect(decide(request, [item("Recherche")]) == nil)
+    }
+
+    @Test(arguments: [
+        ("Tape Bonjour stp", "Bonjour"), ("Tape Bonjour, s’il te plaît.", "Bonjour"), ("Tape Bonjour.", "Bonjour."),
+        ("Tape Non merci", "Non merci"), ("Tape \"Bonjour\"", "Bonjour"), ("Tape « Bonjour » stp", "Bonjour"),
+        ("Tape \u{201C}Bonjour stp\u{201D}", "Bonjour stp"), ("Cherche café s'il te plaît", "café"),
+        ("Tape Bonjour, merci", "Bonjour, merci"), ("Cherche café, merci", "café"), ("Cherche café stp, merci.", "café"),
+        ("Cherche « café noir »", "café noir"), ("Tape Bonjour, envoie-moi la liste", "Bonjour, envoie-moi la liste"),
+    ])
+    func textWithoutWhatIsAroundIt(_ request: String, _ expected: String) throws {
+        guard case .type(let text, _)? = decide(request, [item("Recherche")])?.actions.first else {
+            Issue.record("Expected text"); return
+        }
+        #expect(text == expected)
+    }
+
+    @Test func aFrenchAddressBarIsNoSearchField() throws {
+        let bar = item("Rechercher avec Google ou saisir une adresse")
+        #expect(searchFieldTarget([bar]) == nil)
+        guard case .type(_, let into)? = decide("Cherche du café", [bar, item("Recherche")])?.actions.first else {
+            Issue.record("Expected text"); return
+        }
+        #expect(into?.label == "Recherche")
+    }
+
+    @Test(arguments: ["com.google.Chrome.beta", "com.apple.Safari.SandboxBroker"])
+    func otherChannelsOfABrowser(_ id: String) {
+        guard case .type? = decide("Cherche du café", [item("Recherche")], app: FrontAppInfo(name: "Browser", bundleId: id))?
+            .actions.first else { Issue.record("Expected text"); return }
     }
 
     @Test func noMatch() {

@@ -308,14 +308,7 @@ func instantStep(_ command: Command, elements: [Element], keymap: Keymap?, front
     case .type(let text):
         // A fully quoted payload ("type \"hello world\"") types its inner
         // text; the quotes are delimiters, not content.
-        let trimmedText = text.trimmingCharacters(in: .whitespaces)
-        var payload = text
-        for (open, close) in [("\"", "\""), ("'", "'"), ("\u{201C}", "\u{201D}")]
-        where trimmedText.count >= 2 && trimmedText.hasPrefix(open) && trimmedText.hasSuffix(close) {
-            payload = String(trimmedText.dropFirst().dropLast())
-            break
-        }
-        return [.type(text: payload, into: fieldTarget(elements, task: ""))]
+        return [.type(text: withoutQuotesAround(text), into: fieldTarget(elements, task: ""))]
     case .closeWindow(let name):
         if let name {
             guard let frontApp,
@@ -709,6 +702,20 @@ public func quotedString(_ task: String) -> String? {
         if !inner.isEmpty { return inner }
     }
     return nil
+}
+
+/// Text to type without the quotes, when they are around all of it.
+func withoutQuotesAround(_ text: String) -> String {
+    let trimmed = text.trimmingCharacters(in: .whitespaces)
+    for (open, close) in [("\"", "\""), ("'", "'"), ("\u{201C}", "\u{201D}")]
+    where trimmed.count >= 2 && trimmed.hasPrefix(open) && trimmed.hasSuffix(close) {
+        return String(trimmed.dropFirst().dropLast())
+    }
+    // French sets a space inside its own.
+    if trimmed.count >= 2, trimmed.hasPrefix("«"), trimmed.hasSuffix("»") {
+        return trimmed.dropFirst().dropLast().trimmingCharacters(in: .whitespaces)
+    }
+    return text
 }
 
 /// Lowercase, strip punctuation, strip one leading verb and the stop words.
@@ -1351,11 +1358,13 @@ let SEARCH_FIELD_WORDS: Set<String> = [
 ]
 
 /// True when the label names a browser address bar, including Firefox's
-/// "Search with <Engine> or enter address" phrasing for any default engine.
+/// "Search with <Engine> or enter address" phrasing for any default engine, in
+/// English and in French.
 func isAddressBarLabel(_ label: String) -> Bool {
     let plain = plainText(label)
     if ADDRESS_BAR_LABELS.contains(plain) { return true }
     return plain.hasPrefix("search ") && plain.hasSuffix(" or enter address")
+        || plain.hasPrefix("rechercher ") && plain.hasSuffix(" ou saisir une adresse")
 }
 
 /// The page's own search box: the first enabled text field that is not the

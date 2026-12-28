@@ -4,6 +4,9 @@ import Foundation
 /// a search box is not a request to open a URL or to press Return.
 struct ControlWords: Sendable {
     let commands: CommandWords
+    /// Said after text to type, and no part of it. Not thanks, which can be:
+    /// "Tape Non merci". A search takes off every polite ending.
+    let please: [String]
 }
 
 /// The control a rule chose by itself. When it cannot tell which one is meant,
@@ -88,11 +91,13 @@ func controlPlan(_ args: ActArgs, elements: [Element], frontApp: FrontAppInfo?, 
         guard let frontApp, !isTerminalApp(frontApp.name, bundleId: frontApp.bundleId),
             !runsCode(name: frontApp.name, bundleId: frontApp.bundleId)
         else { return nil }
-        let browser = frontApp.bundleId.map { keymap?.browsers.contains($0) == true } ?? false
+        let browser = keymap?.isBrowser(frontApp.bundleId) ?? false
         let verb = command.hasPrefix("type ") ? "type " : "search for "
         guard command.hasPrefix(verb), verb == "type " || browser else { return nil }
-        let text = String(command.dropFirst(verb.count))
-        guard text.first?.isWhitespace == false, !text.hasSuffix("?"), text.count <= 256,
+        let said = String(command.dropFirst(verb.count))
+        guard said.first?.isWhitespace == false, !said.hasSuffix("?") else { return nil }
+        let text = withoutQuotesAround(without(verb == "type " ? controls.please : controls.commands.endings, after: said))
+        guard !text.isEmpty, text.count <= 256,
             text.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil
         else { return nil }
         var control = verb == "type " ? ControlRequest.textField(inBrowser: browser) : .searchField
@@ -117,4 +122,19 @@ func controlPlan(_ args: ActArgs, elements: [Element], frontApp: FrontAppInfo?, 
         return control.target(in: choices).map { plan(control, .type(text: text, into: $0)) }
     }
     return nil
+}
+
+/// "Bonjour, s'il te plaît." is "Bonjour". Text with nothing to take off keeps
+/// its own punctuation.
+private func without(_ endings: [String], after text: String) -> String {
+    let marks = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".,!?"))
+    var rest = text
+    while true {
+        var end = rest[...]
+        while let last = end.unicodeScalars.last, marks.contains(last) { end = end.dropLast() }
+        guard let said = endings.first(where: { end.lowercased().hasSuffix(" " + $0) }) else { return rest }
+        end = end.dropLast(said.count)
+        while let last = end.last, last.isWhitespace || last == "," { end = end.dropLast() }
+        rest = String(end)
+    }
 }
