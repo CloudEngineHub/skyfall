@@ -95,7 +95,9 @@ struct LocalizationTests {
 
     @Test("Never ask says that agents still ask, and names their tab", arguments: UILanguage.available.map(L10n.init))
     func neverAskMentionsAgents(_ l10n: L10n) {
+        // Chinese puts each part of the path in quotation marks.
         let note = l10n.string("actions.neverAsk.agents", table: .settings, fallback: "")
+            .replacing("\u{201D}\u{203A}\u{201C}", with: "\u{203A} ")
         #expect(note.contains("\u{203A} \(SettingsTab.agents.title(l10n: l10n))"), "\(l10n.language)")
     }
 
