@@ -139,6 +139,12 @@ public struct Decision: Sendable {
         self.isDisputed = isDisputed
     }
 
+    /// Says why not, and leaves the planner nothing to try instead.
+    mutating func refuse(_ reason: String) {
+        actions = [.decline(reason: reason)]
+        requiresAnswer = true
+    }
+
     /// Whether `step` clicks the control the picks disagreed about, or one
     /// that looks just like it.
     public func disputes(_ step: Decision) -> Bool {

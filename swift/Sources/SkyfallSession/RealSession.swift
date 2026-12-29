@@ -4507,6 +4507,8 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
                     ? "I looked further down and did not find it."
                     : "I can't tell what comes next. Check whether it is finished."
             )
+        case .refuse(let reason):
+            return .blocked(reason)
         case .scroll(let direction, let element):
             return act(.scroll(direction: direction, amount: 1, at: element))
         case .ask(let question):
