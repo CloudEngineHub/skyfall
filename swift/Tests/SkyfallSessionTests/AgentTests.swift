@@ -55,8 +55,10 @@ private let clientCapabilities = #""io.modelcontextprotocol/clientCapabilities":
 private func version(_ version: String) -> String { #""io.modelcontextprotocol/protocolVersion":"\#(version)""# }
 
 /// A request as of 2026-07-28: it says itself which version it is in and who asks.
-private func stateless(_ id: Int, _ method: String, _ params: String = "", client: String = "new-agent") -> String {
-    let meta = #"{\#(version("2026-07-28")),\#(clientCapabilities),"io.modelcontextprotocol/clientInfo":{"name":"\#(client)","version":"1"}}"#
+/// The name may be left out.
+private func stateless(_ id: Int, _ method: String, _ params: String = "", client: String? = "new-agent") -> String {
+    let name = client.map { #","io.modelcontextprotocol/clientInfo":{"name":"\#($0)","version":"1"}"# } ?? ""
+    let meta = #"{\#(version("2026-07-28")),\#(clientCapabilities)\#(name)}"#
     return #"{"jsonrpc":"2.0","id":\#(id),"method":"\#(method)","params":{"_meta":\#(meta)\#(params)}}"#
 }
 
@@ -92,7 +94,8 @@ private func stateless(_ id: Int, _ method: String, _ params: String = "", clien
     @Test("Bad messages get an error and nothing breaks", arguments: [
         ("{", -32700), ("[]", -32600), ("{\"id\":1}", -32600),
         (#"{"jsonrpc":"2.0","id":1,"method":"resources/list"}"#, -32601),
-        (call(1, "approve"), -32602), (call(1, "connect"), -32602), (call(1, "act"), -32602),
+        (call(1, "approve"), -32602), (call(1, "connect"), -32602), (call(1, "rename"), -32602),
+        (call(1, "act"), -32602),
     ])
     func errors(line: String, code: Int) {
         let (relay, lines) = makeRelay(socketURL())
@@ -222,6 +225,15 @@ private func stateless(_ id: Int, _ method: String, _ params: String = "", clien
         try await calls.wait { $0.last?.tool == .look }
         #expect(calls.last?.client == "other-agent")
         #expect(calls.last?.session == session)
+        #expect(calls.last?.lastClient == nil)
+        try await calls.wait { $0.renamed == "other-agent" }
+
+        // The name is not made up for the agent, only its limits are asked for.
+        relay.receive(stateless(4, "tools/call", #","name":"screenshot""#, client: nil))
+        try await calls.wait { $0.last?.tool == .screenshot }
+        #expect(calls.last?.client == "A coding agent")
+        #expect(calls.last?.lastClient == "other-agent")
+        #expect(calls.renamed == "other-agent")
         #expect(calls.present == 1)
     }
 
@@ -267,15 +279,20 @@ private func stateless(_ id: Int, _ method: String, _ params: String = "", clien
         private let lock = NSLock()
         private var seen: AgentCall?
         private var count = 0
+        private var name: String?
 
         func add(_ call: AgentCall, _ change: Int) {
             lock.withLock {
+                // Comes on its own thread, before or after the call with the name.
+                if call.tool == .rename { return name = call.client }
                 if call.tool == .connect { count += change }
                 if change > 0 { seen = call }
             }
         }
 
         var last: AgentCall? { lock.withLock { seen } }
+        /// The last name the app was told after `connect`.
+        var renamed: String? { lock.withLock { name } }
         var present: Int { lock.withLock { count } }
 
         func wait(_ condition: (Calls) -> Bool) async throws {
@@ -488,6 +505,21 @@ private func stateless(_ id: Int, _ method: String, _ params: String = "", clien
         setup.harness.enableLive()
         try await setup.click(1, "Search")
         let answer = try await setup.lines.answer(1)
+        #expect(answer.isError == isHeld, "\(answer.text)")
+        #expect(setup.harness.postedAnything() != isHeld)
+    }
+
+    @Test("A call without a name, or with an empty one, is held to the limits of the last name", arguments: [
+        ("test-agent", nil, true), ("test-agent", " ", true), ("A coding agent", nil, true),
+        ("other", nil, false), ("test-agent", "other", false),
+    ])
+    func unnamedCall(limited: String, name: String?, isHeld: Bool) async throws {
+        let setup = try Setup(Self.limited(AgentLimits(readsOnly: true), client: limited))
+        setup.harness.enableLive()
+        let id = try await setup.id("Search")
+        setup.relay.receive(stateless(1, "tools/list", client: "test-agent"))
+        setup.relay.receive(stateless(2, "tools/call", #","name":"click","arguments":{"id":"\#(id)"}"#, client: name))
+        let answer = try await setup.lines.answer(2)
         #expect(answer.isError == isHeld, "\(answer.text)")
         #expect(setup.harness.postedAnything() != isHeld)
     }
@@ -1216,6 +1248,19 @@ private func stateless(_ id: Int, _ method: String, _ params: String = "", clien
         defer { try? FileManager.default.removeItem(at: url) }
         #expect(!AgentServer(url: url) { _ in AgentReply("") }.start())
         #expect(try Data(contentsOf: url) == Data("mine".utf8))
+    }
+
+    @Test("Two sets of limits together let through only what both do")
+    func narrowedLimits() {
+        let soon = Date(timeIntervalSince1970: 1), later = Date(timeIntervalSince1970: 2)
+        let one = AgentLimits(apps: ["a": "A", "b": "B"], until: later)
+        let two = AgentLimits(readsOnly: true, apps: ["b": "B", "c": "C"], until: soon)
+        let both = AgentLimits(readsOnly: true, apps: ["b": "B"], until: soon)
+        #expect(one.narrowed(by: two) == both)
+        #expect(two.narrowed(by: one) == both)
+        #expect(one.narrowed(by: AgentLimits()) == one)
+        #expect(AgentLimits().narrowed(by: one) == one)
+        #expect(AgentLimits(apps: ["a": "A"]).narrowed(by: AgentLimits(apps: ["c": "C"])).apps == [:])
     }
 
     @Test("Limits are kept by the shown name, and unreadable ones switch agents off")

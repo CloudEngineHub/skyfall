@@ -40,10 +40,13 @@ public final class AgentRelay: @unchecked Sendable {
     private let url: URL
     private let output: @Sendable (Data) -> Void
     private let lock = NSLock()
-    /// Who made the handshake.
-    private var client = ""
-    /// Who the app was told is there.
-    private var announced = ""
+    /// Who made the handshake; nil without one, or when it had no name.
+    private var client: String?
+    /// The last name heard.
+    private var lastName: String?
+    /// The name the app lists this agent under; nil before it was told.
+    private var toldName: String?
+    private var isRenaming = false
     private var running: [String: AgentConnection] = [:]
     private let session = UUID().uuidString
     private let folder: String?
@@ -100,7 +103,7 @@ public final class AgentRelay: @unchecked Sendable {
         }
         switch method {
         case "initialize":
-            let name = Self.name(params["clientInfo"]) ?? AgentCall.shownName("")
+            let name = Self.name(params["clientInfo"])
             lock.lock()
             client = name
             lock.unlock()
@@ -126,7 +129,8 @@ public final class AgentRelay: @unchecked Sendable {
         }
     }
 
-    /// A request of `statelessVersion`. Nothing in it rests on an earlier one.
+    /// A request of `statelessVersion`. Nothing in it rests on an earlier
+    /// one, except that a call without a name keeps the limits of the last name.
     private func receiveStateless(_ id: Any, _ method: String, _ params: [String: Any], _ meta: [String: Any]) {
         guard let version = meta[Meta.version] as? String else {
             return fail(id, -32602, "`_meta` needs `\(Meta.version)`")
@@ -152,7 +156,7 @@ public final class AgentRelay: @unchecked Sendable {
         case "tools/list":
             reply(id, Self.stateless(["tools": Self.tools], cached: true))
         case "tools/call":
-            call(id, params, client: name ?? AgentCall.shownName(""), stateless: true)
+            call(id, params, client: name, stateless: true)
         default:
             fail(id, -32601, "Method not found: \(method)")
         }
@@ -183,7 +187,7 @@ public final class AgentRelay: @unchecked Sendable {
     /// What the agent calls itself, fit to show; nil when it does not say.
     private static func name(_ info: Any?) -> String? {
         let info = info as? [String: Any]
-        return (info?["title"] as? String ?? info?["name"] as? String).map(AgentCall.shownName)
+        return [info?["title"], info?["name"]].lazy.compactMap { $0 as? String }.compactMap(AgentCall.shown).first
     }
 
     public func stopAll() {
@@ -202,8 +206,9 @@ public final class AgentRelay: @unchecked Sendable {
     private func announce(_ name: String?) {
         lock.lock()
         defer { lock.unlock() }
-        if let name { announced = name } else if announced.isEmpty { announced = AgentCall.shownName("") }
-        guard presence == nil, !ended else { return }
+        if let name { lastName = name }
+        guard presence == nil else { return rename() }
+        guard !ended else { return }
         presence = AgentConnection()
         Thread.detachNewThread { [weak self] in
             while let (connection, call, url, retryMs) = self?.nextAnnouncement() {
@@ -214,13 +219,51 @@ public final class AgentRelay: @unchecked Sendable {
         }
     }
 
+    /// Tell the app the new name, with `lock` held. Not by connecting again:
+    /// the app forgets what the person allowed an agent that hangs up.
+    private func rename() {
+        // Before the first announcement there is nothing to change.
+        guard !isRenaming, !ended, toldName != nil, toldName != shownName else { return }
+        isRenaming = true
+        // `connect` may still be on its way, and then the app does not know us yet.
+        let retryMs = min(retryMs, 200)
+        Thread.detachNewThread { [weak self] in
+            while let (call, url) = self?.nextRename() {
+                if AgentConnection().send(call, to: url)?.isError == false {
+                    self?.renamed(to: call.client)
+                } else {
+                    usleep(UInt32(retryMs) * 1000)
+                }
+            }
+        }
+    }
+
+    private func nextRename() -> (AgentCall, URL)? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !ended, toldName != shownName else {
+            isRenaming = false
+            return nil
+        }
+        return (AgentCall(tool: .rename, client: shownName, session: session), url)
+    }
+
+    private func renamed(to name: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        toldName = name
+    }
+
+    private var shownName: String { lastName ?? AgentCall.shownName("") }
+
     private func nextAnnouncement() -> (AgentConnection, AgentCall, URL, Int)? {
         lock.lock()
         defer { lock.unlock() }
         guard !ended else { return nil }
         let connection = AgentConnection()
         presence = connection
-        return (connection, AgentCall(tool: .connect, client: announced, session: session, folder: folder), url, retryMs)
+        toldName = shownName
+        return (connection, AgentCall(tool: .connect, client: shownName, session: session, folder: folder), url, retryMs)
     }
 
     static var tools: [[String: Any]] {
@@ -330,8 +373,8 @@ public final class AgentRelay: @unchecked Sendable {
         ]
     }
 
-    private func call(_ id: Any, _ params: [String: Any], client: String, stateless: Bool) {
-        guard let name = params["name"] as? String, let tool = AgentCall.Tool(rawValue: name), tool != .connect
+    private func call(_ id: Any, _ params: [String: Any], client: String?, stateless: Bool) {
+        guard let name = params["name"] as? String, let tool = AgentCall.Tool(rawValue: name), tool.isForAgents
         else {
             return fail(id, -32602, "Unknown tool")
         }
@@ -346,9 +389,10 @@ public final class AgentRelay: @unchecked Sendable {
         let key = Self.key(id)
         lock.lock()
         var call = AgentCall(
-            tool: tool, client: client, app: arguments["app"] as? String, find: arguments["find"] as? String,
+            tool: tool, client: client ?? AgentCall.shownName(""), app: arguments["app"] as? String, find: arguments["find"] as? String,
             session: session
         )
+        if client == nil { call.lastClient = lastName }
         call.id = arguments["id"] as? String
         call.text = arguments["text"] as? String
         call.submit = arguments["submit"] as? Bool
