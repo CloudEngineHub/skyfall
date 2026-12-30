@@ -3,7 +3,53 @@ import Foundation
 import Testing
 @testable import SkyfallCore
 
+private final class NoTargetModel: Model {
+    var name: String { "no-target" }
+    var loadMs: Double { 0 }
+    func ensureReady() throws -> Double { 0 }
+    func prepare(_ elements: [ModelElement]) throws -> Double { 0 }
+    func decide(_ elements: [ModelElement], task: String, shortlist: Int?) throws -> ModelDecision {
+        ModelDecision(index: nil, p: 0)
+    }
+    func ground(image: URL, target: String) throws -> GroundPoint { throw SkyfallError("not asked for") }
+}
+
 @Suite struct VisionCacheTests {
+    @Test("Requests that share a phrase do not share a place", arguments: [
+        ["click My Fonts", "click Fonts"], ["click Fonts", "click My Fonts"],
+        ["click My Fonts", "click Gallery", "click Fonts", "click My Fonts"],
+    ])
+    func groundIsKeptByRequest(tasks: [String]) throws {
+        #expect(normalizePhrase("click My Fonts") == normalizePhrase("click Fonts"))
+        let image = repoRoot().appendingPathComponent("tests/fixtures/bench-ui.png")
+        let cache = VisionCache()
+        // The text is put in the cache, so that nothing here waits for macOS to read it.
+        let lines = ["My Fonts", "Fonts", "Gallery"].enumerated().map { index, text in
+            ScreenLine(text: text, frame: CGRect(x: 0.1, y: 0.2 * Double(index + 1), width: 0.2, height: 0.05))
+        }
+        cache.storeOcrLines(lines, forImageKey: try #require(VisionCache.imageKey(imagePath: image)))
+        for task in tasks {
+            var timings = Timings()
+            let args = ActArgs(
+                task: task, treeFile: nil, image: image, threshold: 0.8, noVision: false, shortlist: nil,
+                model: URL(fileURLWithPath: "/none"), litertLib: nil, dispatchDir: nil, visionCache: cache
+            )
+            let decision = try routeTurn(
+                .click, NoTargetModel(), args: args, elements: [], modelElements: [], phrase: normalizePhrase(task),
+                summary: "", note: nil, timings: &timings, frontApp: nil, totalStarted: .now(), skipElementDecide: true
+            )
+            #expect(decision.vision?.raw == "text: " + task.dropFirst("click ".count))
+        }
+    }
+
+    @Test("An image that cannot be decoded is a failed read, not an empty screen")
+    func brokenImageReturnsNil() throws {
+        let broken = FileManager.default.temporaryDirectory.appendingPathComponent("broken-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: broken) }
+        try Data("not a picture".utf8).write(to: broken)
+        #expect(readScreenTextResult(broken) == nil)
+    }
+
     @Test("Bounded LRU ground cache retains multiple targets, promotes hits, and evicts oldest")
     func groundCacheLRU() {
         let cache = VisionCache(groundCapacity: 2, answerCapacity: 2, ocrCapacity: 2)

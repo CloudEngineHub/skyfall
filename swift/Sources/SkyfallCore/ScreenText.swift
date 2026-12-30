@@ -70,9 +70,9 @@ func readScreenTextResult(_ path: URL, limitMs: Int = 400) -> [ScreenLine]? {
     return textReader.run(limitMs: limitMs) {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
             let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
-        else { return [] }
+        else { return nil }
         return recognizeLines(image)
-    }
+    } ?? nil
 }
 
 /// Every line in one part of a display, `area` from 0 to 1, with frames on the
@@ -84,7 +84,7 @@ func readScreenText(on display: DisplayGeometry, area: CGRect, limitMs: Int = 60
         x: part.minX * display.width, y: part.minY * display.height,
         width: part.width * display.width, height: part.height * display.height
     )) else { return nil }
-    return textReader.run(limitMs: limitMs) { recognizeLines(image).map { placed($0, in: part) } }
+    return textReader.run(limitMs: limitMs) { recognizeLines(image)?.map { placed($0, in: part) } } ?? nil
 }
 
 /// A line read from one part of an image, where it is on the whole of it.
@@ -98,7 +98,8 @@ func placed(_ line: ScreenLine, in part: CGRect) -> ScreenLine {
 /// Enough for a window that fills a Retina display.
 let SCREEN_TEXT_MAX_WIDTH: UInt32 = 2880
 
-private func recognizeLines(_ image: CGImage) -> [ScreenLine] {
+/// nil when the reading failed, which is not the same as no text.
+private func recognizeLines(_ image: CGImage) -> [ScreenLine]? {
     let request = VNRecognizeTextRequest()
     request.recognitionLevel = .accurate
     // Names of controls are not sentences: a "corrected" one is another one.
@@ -108,7 +109,7 @@ private func recognizeLines(_ image: CGImage) -> [ScreenLine] {
         supported.first { $0 == language } ?? supported.first { $0.prefix(2) == language.prefix(2) }
     }
     request.recognitionLanguages = preferred.contains("en-US") ? preferred : preferred + ["en-US"]
-    try? VNImageRequestHandler(cgImage: image).perform([request])
+    guard (try? VNImageRequestHandler(cgImage: image).perform([request])) != nil else { return nil }
     return (request.results ?? []).compactMap { line in
         guard let text = line.topCandidates(1).first?.string else { return nil }
         let box = line.boundingBox

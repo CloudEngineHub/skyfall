@@ -1856,7 +1856,8 @@ func routeTurn(
         if looksAtScreen(args, route: .click), !args.noVision {
             let source = try visionSource(args: args, timings: &timings)
             let imageKey = args.visionCache != nil ? VisionCache.imageKey(imagePath: source.path) : nil
-            let groundKey = imageKey.map { "\($0)|\(phrase)" }
+            // By the whole request: the phrase of "click My Fonts" is only "fonts".
+            let groundKey = imageKey.map { "\($0)|\(args.task)|\(phrase)" }
             let point: GroundPoint
             if let groundKey, let cached = args.visionCache?.ground(groundKey) {
                 // The screen region is unchanged: reuse the grounding.
