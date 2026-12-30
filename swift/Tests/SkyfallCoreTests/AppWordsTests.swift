@@ -430,6 +430,12 @@ private var safariPage: [Element] {
             frontApp: front("Finder")
         ) == nil
     )
+    #expect(
+        impliedAppPlan(
+            "Open the receipts folder in Finder", elements: [],
+            frontApp: FrontAppInfo(name: "访达", bundleId: "com.apple.finder")
+        ) == nil
+    )
 }
 
 /// The object ends at a site indicator: the words after it name the
@@ -545,6 +551,18 @@ private var safariPage: [Element] {
     #expect(!heardAs("start", "start"))
     #expect(!heardAs("star", "stop"))
     #expect(!heardAs("cat", "cot"))
+}
+
+@Test("The distance keeps close matches and caps the rest at three", arguments: [
+    ("", "", 0), ("", "ab", 2), ("", "abc", 3),
+    ("safari", "safari12", 2), ("safari", "safari123", 3),
+    ("abcedf", "xbcdef", 2),  // one substitution and a later swap
+    ("abcxyz", "defxyz", 3), ("abcdxyz", "efghxyz", 3),
+    ("café", "cafe\u{301}", 0), ("分頁", "新分頁", 1),
+])
+func cappedDistance(left: String, right: String, expected: Int) {
+    #expect(editDistance(left, right) == expected)
+    #expect(editDistance(right, left) == expected)
 }
 
 /// The reviewer's case: "start" heard as "sart". The action word is one edit

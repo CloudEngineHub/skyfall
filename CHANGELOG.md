@@ -2,6 +2,84 @@
 
 ## Unreleased
 
+- **Fix:** "Make this window half as wide" says that Skyfall can't resize a window by an
+  amount, instead of clicking the zoom button, which made it full screen.
+
+## 0.4.1 — 2026-12-29
+
+- **Peel Listen speech engine (optional, English only):** a 71 MB model that uses less memory
+  than Parakeet, is faster, and did better on short commands in noise in our tests. Choose it
+  in Settings › Voice or during setup. Parakeet stays the default.
+- **Settings › Models has a view for each kind of model:** the language model, speech
+  recognition and spoken replies. Speech engines are one list, where you download one and
+  change to it. Setup and Settings now say which languages Parakeet understands.
+- **Fix:** Settings › Voice no longer lets you choose a speech engine whose model is not
+  downloaded, which ended in an error.
+- **Korean:** Settings › General › Interface Language has Korean. Skyfall follows macOS
+  there, so on a Mac in Korean it is on from the start.
+- **Fix:** Hold-to-talk captures Option-Space and releases the microphone when you let go,
+  without typing a space into the app you are using.
+- **"Ignore sound from this Mac" works with any microphone:** until now it did nothing with a
+  USB or Bluetooth microphone chosen in Settings. Skyfall now takes most of a video or of
+  its own replies out of that microphone's sound itself, on this Mac. Speak louder than the
+  video; loud music still gets in the way. It needs Screen Recording, which
+  is how it learns what the Mac plays; macOS shows its recording sign while sound plays.
+- **Fix:** with spoken replies on, the answer card stays up while the answer is being
+  read out, and for two seconds after, instead of closing mid-sentence.
+- **Fix:** "Show me the Plugins button" points at the one control called "Plugins"
+  instead of clicking it, and "Where is…" that finds nothing asks instead of clicking
+  something.
+- **Fix:** "Open my browser" opens the browser set as default in macOS, not always Safari,
+  in every language Skyfall takes requests in.
+- **Fix:** a question such as "Is there a login button?" is answered instead of getting
+  "Which app did you mean?" when it was first taken for a request to open something.
+- **Fix:** Skyfall asks which control you mean when it is not sure or two have the same
+  name, instead of clicking one of them, and your "yes" goes on with the whole request.
+- **Fix:** searching finds the page's own search box on sites such as YouTube and GitHub.
+- **Fix:** the beginning of a sentence said right after another one is no longer lost.
+- **Fix:** a short loss of the connection no longer stops a model download: Skyfall tries
+  again and goes on where it was. When the connection stays away it says so, once.
+- **Later steps see all of a large screen:** when nothing among the 51 best matches
+  fits, the rest is looked through as well, as the first step already did.
+- **More risky buttons ask first in Spanish:** "Cancelar suscripción", "Bloquear al
+  remitente", "Reiniciar", "Cerrar cuenta", "Reservar", "Suscribirse" and others.
+- **Fix:** "Montre-moi mon panier" points at the cart, as "Show me…" does, instead of
+  clicking it.
+- **Fix:** dragging the bar to the top of the screen while the card closes no longer cuts
+  the card off; the bar moves up once the card is gone.
+- **Fix:** a scroll goes to the window you work in, not to a small helper window of the same app.
+- **Fix:** clicks open projects in IntelliJ IDEA and work in other apps that ignored them,
+  and a visible row of a list gets a real mouse click.
+- **More commands Skyfall won't type:** a download that is saved and then run, text decoded
+  with `base64` and run, shell commands inside `osascript`, `find … -delete`, and `diskutil`
+  commands that erase a disk.
+- **Many more commands in Chinese:** open and quit apps ("打开微信", "切换到 Safari",
+  "退出微信"), scroll, zoom, tabs and windows, copy and paste, keys, typing and searching,
+  "发送按钮在哪里", and two commands in one, such as "打开 Safari 并向下滚动". A comma after
+  "请" or "帮我" is fine.
+- **A confirmed click or text is checked again:** when the button or field is gone after you
+  confirm, or a new one like it has appeared, Skyfall cancels instead of acting on the wrong one.
+- **Fix:** when only part of a field's name matches, Skyfall asks before typing: text for
+  "shipping city" no longer goes into "Billing City".
+- **Fix:** "Click Start Test and then click End Test" does both steps. A word shared by two
+  buttons made the second one look done.
+- **Fix:** "Learn piano" clicks the Piano Lessons button on the screen instead of asking which
+  app you mean, and "Start the timer" no longer opens Time Machine.
+- **Fix:** Finder is found by its English name on a Mac in another language.
+- **Fix:** an app that was opened or quit while Skyfall runs is noticed right away.
+- **Coding agents:** Skyfall accepts MCP 2025-11-25, and a call with a missing argument
+  returns a tool error, so the agent can see it and correct the call.
+- **Fix:** Chinese labels with an icon beside them are found in apps that draw their own controls.
+
+## 0.4.0 — 2026-12-25
+
+- **New language models without a new app:** once a day Skyfall looks for a newer language
+  model. A blue dot on the menu bar icon and Settings › Models offer it, and nothing is
+  downloaded before you click Update. Skyfall works with the old model meanwhile, tries the
+  new one when it is idle, and keeps the old one if the new one fails. "Check for updates
+  automatically" in Settings › About turns this off as well.
+- **A better language model for new users:** setup downloads version 1.1, which finds buttons
+  on screenshots almost twice as often. If you have 1.0, Skyfall offers you the update.
 - **Connect a coding agent with one click:** Settings › Agents finds Claude Code, Codex and
   Cursor on this Mac, and Connect adds Skyfall to the agent's own settings; no command to
   copy. Other agents still get the JSON to paste.
@@ -23,6 +101,12 @@
   window and picks the line that fits, in all six languages. "Click the button to remove
   this sheet" finds "Delete Sheet" too; when the words differ, it asks before it clicks.
   Needs Screen Recording, as before.
+- **Qwen3-ASR speech engine (optional):** writes down Mandarin, English and the two mixed
+  in one sentence. Few requests in Mandarin are carried out yet: "打开 Safari" is not. Settings › Voice has it, after an 880 MB download. Parakeet stays the
+  default, and when only one of the two is installed, Skyfall uses that one.
+- **Names on the screen are heard better:** with Apple SpeechAnalyzer, the names in the
+  front window, such as people, channels and buttons, are given to the recognizer as
+  hints. They are read on this Mac only, while Skyfall listens for a request.
 - **Ardia:** "new tab", "reload", "go back" and the other browser commands work at once
   in the Ardia browser, Skyfall reads the pages open in it, and "open github.com in Ardia"
   opens them there.
@@ -31,6 +115,25 @@
   question, "przestań" stops a running request, and apps are known by their Polish names.
   "Otwórz Safari", "przewiń w dół", "nowa karta", "wstecz", "kopiuj" or "wyszukaj koty na
   YouTube" work at once, as they do in English. Spoken replies stay in English.
+- **Spanish:** "abre Safari", "baja", "nueva pestaña", "copia" or "busca gatos en YouTube"
+  work at once. Deleting, sending, paying and the like ask for Confirm in Spanish apps too,
+  "sí" or "no" answers a question, "para" or "detente" stops a running request, and apps
+  are known by their Spanish names. The interface and spoken replies stay in English.
+- **Voices for spoken replies:** an answer is read by a voice of its own language: a Polish
+  one no longer sounds English. A voice you choose reads its language, and ▶ next to it
+  plays a sample. Kokoro, a more natural voice for English and Chinese, is an optional
+  download in Settings › Models; pick it under Voice › Replies.
+- **Fix:** with Speak replies on, Skyfall could take its own voice for a request: "Done —
+  pressed Command T" was heard as "Done. Press." and pressed Return. A piece of a longer
+  answer could start a request too. Through speakers, only "stop", "yes" and "no" count
+  while Skyfall speaks; on headphones you can still talk over it. Keys are said by name now, "Command T".
+- **Fix:** Kokoro reads whole answers. It did not know "emails", "apps" or "GitHub", and
+  the system voice took over in the middle of a reply.
+- **Fix:** a hum, a "thank you" or a noise could press Return, which sends a message in a
+  chat, and "bye" offered to quit the app. A key is pressed only when the request can mean it.
+- **Fix (agents):** a password an agent typed into a web page in Chrome was kept in the
+  history, in the name of the step. If that happened to you, clear the history in
+  Settings › Privacy. A step that was refused is no longer reported as done too.
 - **More risky buttons ask first:** "Check out", "Merge pull request", "Deploy", "Shut
   Down", "Move to Bin", "Cancel subscription", "Close account" and others, and the
   common words in German, French, Italian, Portuguese and Dutch.
@@ -58,6 +161,10 @@
 - **Fix:** with several displays, the pointer and the ring around a click are in the right
   place on each of them. They were off on every display but the main one, and the bar could
   come up on a display without the app.
+- **Fix:** with a display that reaches below the main one, Skyfall could look at the wrong
+  display when the app in front had no window.
+- **Fix:** a tooltip is no longer taken for the window in front, and a question Skyfall is
+  unsure about is answered instead of asked back.
 - **Fix:** "Close this Activity Monitor window" now closes the window only when that app
   is in front; requests about another app or several actions are left to the planner.
 - **Fix:** Terminal is recognized in every language of macOS. Under names such as

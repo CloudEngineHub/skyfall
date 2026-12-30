@@ -184,6 +184,9 @@ $bundle_localizations
 	     launch flag (SKYFALL_DEBUG=1 re-enables it in release builds). -->
 	<key>SkyfallBuildConfiguration</key>
 	<string>$build_configuration</string>
+	<!-- Newer language models (docs/RELEASING.md). -->
+	<key>SkyfallModelFeed</key>
+	<string>$MODEL_FEED_URL</string>
 	<!-- Microphone: local sherpa-onnx transcription of spoken requests. -->
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Skyfall listens for your spoken requests through the local voice stack. Audio is processed on this Mac and never leaves it.</string>
@@ -232,7 +235,18 @@ if [[ -n "$sign_identity" ]]; then
 		[[ -f "$dylib" ]] || continue
 		codesign --force --sign "$sign_identity" --options runtime --timestamp=none "$dylib"
 	done
-	[[ -f "$entitlements" ]] && sign_args+=(--entitlements "$entitlements")
+	# A self-signed local identity has no Team ID, so hardened runtime library
+	# validation rejects the bundled dylibs. Local builds get the one exception
+	# they need; Developer ID builds sign the dylibs with the app's team.
+	signing_entitlements="$entitlements"
+	if [[ "$sign_identity" != "Developer ID Application:"* && -f "$entitlements" ]]; then
+		signing_entitlements="$(mktemp "${TMPDIR:-/tmp}/skyfall-entitlements.XXXXXX")"
+		trap 'rm -f "$signing_entitlements"' EXIT
+		cp "$entitlements" "$signing_entitlements"
+		/usr/libexec/PlistBuddy -c "Add :com.apple.security.cs.disable-library-validation bool true" "$signing_entitlements"
+		echo "    local identity: disabling library validation for the bundled dylibs"
+	fi
+	[[ -f "$signing_entitlements" ]] && sign_args+=(--entitlements "$signing_entitlements")
 fi
 codesign "${sign_args[@]}" "$app"
 codesign --verify --verbose=1 "$app"

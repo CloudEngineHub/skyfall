@@ -118,10 +118,22 @@ final class ModelsLockTests: XCTestCase {
         let lock = try ModelsLock.load(url: repoRoot.appendingPathComponent("config/models.lock"))
         // The app loads this one name: what onboarding downloads has to match.
         XCTAssertEqual(lock.model.map(\.dest), [SkyfallCore.LITERT_MODEL_FILENAME])
+        // Another file under the version of the first model would be offered as
+        // an update to itself, and its download would go on with the old bytes.
+        let model = try XCTUnwrap(lock.model.first)
+        XCTAssertEqual(model.sha256 == InstalledModel.first.sha256, model.version == InstalledModel.firstVersion)
+        XCTAssertEqual(model.sha256 == InstalledModel.first.sha256, model.id == "gemma-4-E2B-skyfall_coreai_4k")
         XCTAssertEqual(lock.qwen3ASR.map(\.id), ["qwen3-asr-0.6b-int8"])
         XCTAssertEqual(
             lock.qwen3ASRStack.map(\.id),
             ["sherpa-onnx-runtime", "silero-vad-v5", "qwen3-asr-0.6b-int8"]
+        )
+        XCTAssertEqual(lock.peelListen.map(\.id), ["peel-listen-1-71mb"])
+        // Unpacks to the folder VoiceEngine loads.
+        XCTAssertEqual(lock.peelListen.map(\.archive), ["peel-listen-1-71mb.tar.bz2"])
+        XCTAssertEqual(
+            lock.peelListenStack.map(\.id),
+            ["sherpa-onnx-runtime", "silero-vad-v5", "peel-listen-1-71mb"]
         )
         for artifact in lock.artifacts {
             XCTAssertFalse(artifact.id.isEmpty)
