@@ -1903,7 +1903,7 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
             let model = modelOverride ?? withLock({ warmedModel })
         else { return }
         modelWork.withLock {
-            _ = try? model.prepare(elements.map { ModelElement(role: $0.role, label: $0.label) })
+            _ = try? model.prepare(elements.map { ModelElement($0) })
             _ = try? model.prepareRouter(
                 appName: frontAppInfo(for: target)?.name, summary: routerSummary(elements)
             )

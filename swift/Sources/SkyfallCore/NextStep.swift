@@ -556,8 +556,8 @@ public func planNextStep(
         )
         guard !offered.isEmpty else { continue }
         for task in phrasings(of: part, done: done, appName: appName) {
-            let pick = try model.decide(
-                offered.map { ModelElement(role: $0.role, label: $0.label) }, task: task, shortlist: nil
+            let pick = try decideClick(
+                model, offered.map { ModelElement($0) }, task: task, threshold: threshold
             )
             weakest = pick.p
             guard let index = pick.index, index < offered.count, pick.p >= threshold else { continue }

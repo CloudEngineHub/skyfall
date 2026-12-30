@@ -1127,7 +1127,7 @@ public func refreshDecision(
             model: args.model, litertLib: args.litertLib, dispatchDir: args.dispatchDir
         )
     }
-    let modelElements = top.map { ModelElement(role: $0.role, label: $0.label) }
+    let modelElements = top.map { ModelElement($0) }
     var refreshed = decision
     let question = try safetyQuestion(
         index: index, element: current, model: model!,
@@ -1189,7 +1189,9 @@ func elementFallback(
     note: inout String?, timings: inout Timings
 ) throws -> Decision? {
     prepareModel(model: model, elements: modelElements, timings: &timings)
-    let decision = try model.decide(modelElements, task: args.task, shortlist: args.shortlist)
+    let decision = try decideClick(
+        model, modelElements, task: args.task, shortlist: args.shortlist, threshold: args.threshold
+    )
     timings.decideMs = decision.decideMs
     guard let index = decision.index, index < elements.count else {
         noteAppend(&note, "element fallback: answered none with p = \(rustDoubleString(decision.p))")
@@ -1521,7 +1523,9 @@ public func cascadeRun(_ args: ActArgs, model: inout (any Model)?) throws -> Dec
     var liveFront: (name: String, pid: Int32)?
     let treeStarted = DispatchTime.now()
     if let treeFile = args.treeFile {
-        elements = try parseTreeFile(treeFile)
+        elements = ControlHints.adding(
+            to: try parseTreeFile(treeFile), bundleId: frontAppInfo(args: args, live: nil)?.bundleId
+        )
         timings.axWalkMs = elapsedMsPublic(treeStarted)
     } else {
         let tree = try liveTree()
@@ -1794,7 +1798,7 @@ private func decideStages(
     ) {
         return decision
     }
-    let modelElements = elements.map { ModelElement(role: $0.role, label: $0.label) }
+    let modelElements = elements.map { ModelElement($0) }
 
     // Stages 2–3: the local model (started only when needed).
     if model == nil {
@@ -1933,7 +1937,9 @@ func routeTurn(
             primaryDecision = nil
         } else {
             prepareModel(model: model, elements: modelElements, timings: &timings)
-            let decision = try model.decide(modelElements, task: args.task, shortlist: args.shortlist)
+            let decision = try decideClick(
+                model, modelElements, task: args.task, shortlist: args.shortlist, threshold: args.threshold
+            )
             timings.decideMs = decision.decideMs
             primaryDecision = decision
         }
