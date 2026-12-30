@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Connect T3 Code in Settings › Agents:** Skyfall detects T3 Code on this Mac and adds or
+  removes its `mcpServers.skyfall` stdio entry in `~/.t3/userdata/settings.json` (respecting
+  `T3CODE_HOME`), keeping unrelated settings and permissions untouched.
 - **Fix:** "Make this window half as wide" says that Skyfall can't resize a window by an
   amount, instead of clicking the zoom button, which made it full screen.
 - **Finds more controls in Finder, Notes, System Settings, Calendar and Freeform:** Skyfall
