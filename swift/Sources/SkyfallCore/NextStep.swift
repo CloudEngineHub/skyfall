@@ -181,8 +181,10 @@ func isFinished(part: String, payload: String?, done: [String], appName: String?
 }
 
 private func wantsCreation(_ part: String) -> Bool {
-    words(part).contains(where: creationWords.contains)
-        || CREATION_VERBS.contains(words(part).first ?? "")
+    // "Schedule a meeting" makes an event; "show my schedule" does not.
+    let verb = words(withoutPoliteOpening(part)).first ?? ""
+    return words(part).contains(where: creationWords.contains)
+        || CREATION_VERBS.contains(verb) || verb == "schedule"
 }
 
 /// A control that makes something new, going by its label.
