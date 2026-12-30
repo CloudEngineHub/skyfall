@@ -54,8 +54,29 @@ enum SettingsTab: String, CaseIterable {
         case .voice: return 750
         case .agents: return 640
         case .privacy: return 270
-        case .models: return 530
+        case .models: return 430
         case .about: return 410
+        }
+    }
+}
+
+/// The views of the Models tab: a model is looked for by what it does.
+enum ModelGroup: String, CaseIterable, Sendable {
+    case language, speech, replies
+
+    func title(l10n: L10n) -> String {
+        switch self {
+        case .language: l10n.string("models.language", table: .settings)
+        case .speech: l10n.string("models.speech", table: .settings)
+        case .replies: l10n.string("models.tts", table: .settings)
+        }
+    }
+
+    func contains(_ kind: ModelPackage.Kind) -> Bool {
+        switch kind {
+        case .language: self == .language
+        case .voice, .qwen3ASR, .peelListen: self == .speech
+        case .tts: self == .replies
         }
     }
 }
@@ -186,6 +207,13 @@ final class SettingsController {
     var voiceEngine: VoiceEngineKind = VoiceSettings().engine {
         didSet { VoiceSettings().engine = voiceEngine }
     }
+
+    /// The choice was changed outside of this window.
+    func adoptSpeechEngine() {
+        voiceEngine = VoiceSettings().engine
+        refresh()
+    }
+    var modelGroup = ModelGroup.language
     var fasterAnswers = ModelSettings().fasterAnswers {
         didSet { ModelSettings().fasterAnswers = fasterAnswers }
     }
@@ -205,7 +233,9 @@ final class SettingsController {
     var onFasterAnswersChange: (() -> Void)?
     var onInputDeviceChange: (() -> Void)?
     var onSpeechLanguageChange: (() -> Void)?
-    var onPreviewVoice: ((Bool) -> Void)?
+    let replySample = ReplySample()
+    /// Plays the sample of the voice for replies, or stops it.
+    var onReplySample: (() -> Void)?
     var onReplyEngineChange: (() -> Void)?
     var onMicrophoneAllowed: (() -> Void)?
     var onOpenHistory: (() -> Void)?
@@ -229,6 +259,12 @@ final class SettingsController {
     func select(_ tab: SettingsTab) {
         makeWindowIfNeeded()
         tabs.selectedTabViewItemIndex = SettingsTab.allCases.firstIndex(of: tab) ?? 0
+    }
+
+    func showModels(_ group: ModelGroup) {
+        modelGroup = group
+        refresh()
+        select(.models)
     }
 
     func show() {
@@ -380,6 +416,10 @@ final class SettingsController {
                 self.onVoiceEngineChange?($0)
                 self.refresh()
             }),
+            modelGroup: Binding(get: { self.modelGroup }, set: {
+                self.modelGroup = $0
+                self.refresh()
+            }),
             fasterAnswers: Binding(get: { self.fasterAnswers }, set: {
                 self.fasterAnswers = $0
                 self.onFasterAnswersChange?()
@@ -393,9 +433,10 @@ final class SettingsController {
             isOnScreen: { [weak self] in self?.window?.isVisible ?? false },
             onInputDeviceChange: { [weak self] in self?.onInputDeviceChange?() },
             onSpeechLanguageChange: { [weak self] in self?.onSpeechLanguageChange?() },
-            onPreviewVoice: { [weak self] in self?.onPreviewVoice?($0) },
+            replySample: replySample,
+            onReplySample: { [weak self] in self?.onReplySample?() },
             onReplyEngineChange: { [weak self] in self?.onReplyEngineChange?() },
-            showModels: { [weak self] in self?.select(.models) },
+            showModels: { [weak self] in self?.showModels($0) },
             onMicrophoneAllowed: { [weak self] in self?.onMicrophoneAllowed?() },
             onOpenHistory: { [weak self] in self?.onOpenHistory?() }
         )
@@ -444,6 +485,7 @@ private struct SettingsPane: View {
     @Binding var idleBar: IdleBar
     @Binding var typeShortcut: TypeShortcut
     @Binding var voiceEngine: VoiceEngineKind
+    @Binding var modelGroup: ModelGroup
     @Binding var fasterAnswers: Bool
     let lastActionMs: Double?
     let medianActionMs: Double?
@@ -453,9 +495,10 @@ private struct SettingsPane: View {
     let isOnScreen: () -> Bool
     let onInputDeviceChange: () -> Void
     let onSpeechLanguageChange: () -> Void
-    let onPreviewVoice: (Bool) -> Void
+    let replySample: ReplySample
+    let onReplySample: () -> Void
     let onReplyEngineChange: () -> Void
-    let showModels: () -> Void
+    let showModels: (ModelGroup) -> Void
     let onMicrophoneAllowed: () -> Void
     let onOpenHistory: () -> Void
 
@@ -690,19 +733,10 @@ private struct SettingsPane: View {
         )
         .disabled(!micEnabled)
         Section(l10n.string("voice.speech", table: .settings)) {
-            Picker(selection: $voiceEngine) {
-                ForEach(VoiceEngineKind.allCases, id: \.self) { kind in
-                    Text(l10n.string(
-                        kind == .parakeet ? "voice.parakeet" : "voice.apple", table: .settings
-                    )).tag(kind)
-                }
-            } label: {
-                Text(l10n.string("voice.engine", table: .settings))
-                Text(l10n.string(
-                    voiceEngine == .parakeet ? "voice.parakeet.detail" : "voice.apple.detail", table: .settings
-                ))
-            }
-            .pickerStyle(.menu)
+            SpeechEngineRows(
+                engine: $voiceEngine, library: library, state: library?.state ?? OnboardingState(),
+                showModels: { showModels(.speech) }
+            )
             SpeechLanguageRow(engine: voiceEngine, onChange: onSpeechLanguageChange)
         }
         Section(l10n.string("voice.replies", table: .settings)) {
@@ -711,8 +745,8 @@ private struct SettingsPane: View {
                 Text(l10n.string("voice.speak.detail", table: .settings))
             }
             ReplyVoiceRows(
-                speaks: speakReplies, preview: onPreviewVoice, engineChanged: onReplyEngineChange,
-                showModels: showModels
+                speaks: speakReplies, sample: replySample, playSample: onReplySample,
+                engineChanged: onReplyEngineChange, showModels: { showModels(.replies) }
             )
         }
         SpeechCorrectionsSection()
@@ -723,12 +757,16 @@ private struct SettingsPane: View {
     @ViewBuilder
     private var models: some View {
         if let library {
-            ModelsSections(controller: library, state: library.state)
+            ModelsSections(controller: library, state: library.state, group: $modelGroup, voiceEngine: $voiceEngine)
         } else {
             Section(l10n.string("models.downloads", table: .settings)) {
                 Text(l10n.string("models.demo", table: .settings)).foregroundStyle(.secondary)
             }
         }
+        if library == nil || modelGroup == .language { performance }
+    }
+
+    private var performance: some View {
         Section {
             Toggle(isOn: $fasterAnswers) {
                 Text(l10n.string("performance.faster", table: .settings))
@@ -821,19 +859,178 @@ private struct SettingsPane: View {
     }
 }
 
-/// The download rows of the Models tab, one section per package.
+/// A newer language model, under the installed one; nothing without an offer.
+private struct ModelUpdateRow: View {
+    @Environment(\.l10n) private var l10n
+    @ObservedObject var updater: ModelUpdater
+    /// Its progress is published here.
+    @ObservedObject var state: OnboardingState
+
+    var body: some View {
+        if let offer = updater.offer {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .center, spacing: 10) {
+                    Circle().fill(.blue).frame(width: 8, height: 8).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(l10n.format("models.new", table: .settings, offer.version))
+                        if let note = offer.notes[l10n.language.rawValue] ?? offer.notes["en"] {
+                            Text(note).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                    buttons
+                }
+                if updater.stage == .downloading, !isFinishing {
+                    ProgressView(value: Double(updater.received), total: Double(max(offer.bytes, 1)))
+                        .accessibilityLabel(l10n.string("models.new.progress", table: .settings))
+                } else if updater.stage == .switching || isFinishing {
+                    ProgressView().progressViewStyle(.linear)
+                        .accessibilityLabel(l10n.string("models.new.progress", table: .settings))
+                }
+                status(offer).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var isFinishing: Bool { updater.stage == .downloading && state.downloadPhase == .verifying }
+
+    @ViewBuilder private var buttons: some View {
+        switch updater.stage {
+        case .idle, .failed:
+            if updater.isNew { Button(l10n.string("update.later", table: .settings)) { updater.putOff() } }
+            Button(l10n.string(isPaused ? "models.resume" : "models.new.update", table: .settings)) {
+                Task { await updater.install() }
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(state.isDownloading)
+        case .downloading:
+            Button(l10n.string("models.pause", table: .settings)) { updater.pause() }.disabled(isFinishing)
+        case .waiting, .switching:
+            EmptyView()
+        }
+    }
+
+    private var isPaused: Bool { updater.stage == .idle && updater.received > 0 }
+
+    @ViewBuilder private func status(_ offer: ModelRelease) -> some View {
+        switch updater.stage {
+        case .idle where isPaused:
+            Text(l10n.format("models.paused", table: .settings, size(updater.received), size(offer.bytes)))
+        case .idle:
+            Text(l10n.format("models.new.size", table: .settings, size(offer.bytes)))
+        case .downloading where isFinishing:
+            Text(l10n.string("models.finishing", table: .settings))
+        case .downloading:
+            Text(l10n.format("models.received", table: .settings, size(updater.received), size(offer.bytes)))
+                .monospacedDigit()
+        case .waiting:
+            Text(l10n.string("models.new.waiting", table: .settings))
+        case .switching:
+            Text(l10n.string("models.new.switching", table: .settings))
+        case .failed(let reason):
+            Label(
+                l10n.format("models.new.failed", table: .settings, reason),
+                systemImage: "exclamationmark.triangle.fill"
+            )
+            .foregroundStyle(.red)
+        }
+    }
+
+    private func size(_ bytes: Int64) -> String {
+        l10n.format("models.gb", table: .settings, Double(bytes) / 1_000_000_000)
+    }
+}
+
+extension VoiceEngineKind {
+    /// Its short name and what it is good at, the same in Voice and Models.
+    func title(l10n: L10n) -> String {
+        let key = switch self {
+        case .parakeet: "models.parakeet"
+        case .qwen3ASR: "models.qwen3"
+        case .peelListen: "models.peel"
+        case .appleSpeechAnalyzer: "voice.apple"
+        }
+        return l10n.string(key, table: .settings)
+    }
+
+    func detail(l10n: L10n) -> String {
+        let key = switch self {
+        case .parakeet: "voice.parakeet.detail"
+        case .qwen3ASR: "voice.qwen3ASR.detail"
+        case .peelListen: "voice.peelListen.detail"
+        case .appleSpeechAnalyzer: "voice.apple.detail"
+        }
+        return l10n.string(key, table: .settings)
+    }
+}
+
+/// The speech engine, out of those that are ready, and the way to the others.
+struct SpeechEngineRows: View {
+    @Environment(\.l10n) private var l10n
+    @Binding var engine: VoiceEngineKind
+    /// Nil in the demo, which loads no models.
+    let library: OnboardingController?
+    /// A finished download adds an engine.
+    @ObservedObject var state: OnboardingState
+    let showModels: () -> Void
+
+    var body: some View {
+        let missing = VoiceEngineKind.allCases.filter { library?.isReady($0) == false }
+        Picker(selection: $engine) {
+            // The chosen one stays listed when its files are gone.
+            ForEach(VoiceEngineKind.allCases.filter { !missing.contains($0) || $0 == engine }, id: \.self) { kind in
+                Text(kind.title(l10n: l10n)).tag(kind)
+            }
+        } label: {
+            Text(l10n.string("voice.engine", table: .settings))
+            if missing.contains(engine) {
+                Label(l10n.string("voice.engine.missing", table: .settings), systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+            } else {
+                Text(engine.detail(l10n: l10n))
+            }
+        }
+        .pickerStyle(.menu)
+        if !missing.isEmpty {
+            LabeledContent {
+                Button(l10n.string("reply.get", table: .settings), action: showModels)
+                    .accessibilityLabel(l10n.string("voice.engine.get.label", table: .settings))
+            } label: {
+                Text(l10n.string("voice.engine.more", table: .settings))
+                Text(missing.map { $0.title(l10n: l10n) }.formatted(.list(type: .and).locale(l10n.locale)))
+            }
+        }
+    }
+}
+
+/// The Models tab: what a kind of model is for, then one row for each.
 private struct ModelsSections: View {
     @Environment(\.l10n) private var l10n
     let controller: OnboardingController
     /// Downloads publish here, from Settings and from setup alike.
     @ObservedObject var state: OnboardingState
+    @Binding var group: ModelGroup
+    @Binding var voiceEngine: VoiceEngineKind
     @State private var removing: ModelPackage?
 
     var body: some View {
-        ForEach(controller.packages) { package in
-            Section(l10n.string("models.\(package.id)", table: .settings)) {
-                row(package, status: controller.status(of: package))
+        Section {
+            Picker(l10n.string("tab.models", table: .settings), selection: $group) {
+                ForEach(ModelGroup.allCases, id: \.self) { Text($0.title(l10n: l10n)).tag($0) }
             }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(maxWidth: .infinity)
+            .listRowBackground(Color.clear)
+        }
+        Section {
+            ForEach(controller.packages.filter { group.contains($0.kind) }) { package in
+                row(package, status: controller.status(of: package))
+                if package.kind == .language { ModelUpdateRow(updater: controller.modelUpdater, state: state) }
+            }
+            if group == .speech { appleRow }
+        } footer: {
+            if group == .speech { SettingsFootnote(l10n.string("models.speech.detail", table: .settings)) }
         }
         .alert(
             l10n.format("models.remove.title", table: .settings, removing.map(title) ?? ""),
@@ -856,12 +1053,13 @@ private struct ModelsSections: View {
             HStack(alignment: .center, spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title(package))
-                    Text(l10n.string("models.\(package.id).detail", table: .settings))
+                    Text(detail(package))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
                 actions(package, status: status)
+                more(package, status: status)
             }
             switch status {
             case .downloading(let received):
@@ -873,12 +1071,7 @@ private struct ModelsSections: View {
             default:
                 EmptyView()
             }
-            HStack(spacing: 8) {
-                statusLine(package, status: status)
-                Spacer()
-                licenses(package)
-            }
-            .font(.caption)
+            statusLine(package, status: status).font(.caption)
         }
         if needsTerms(package), status != .installed {
             Toggle(l10n.format("models.accept", table: .settings, package.artifacts.first?.license ?? ""), isOn: Binding(
@@ -886,6 +1079,63 @@ private struct ModelsSections: View {
             ))
             .toggleStyle(.checkbox)
         }
+    }
+
+    /// Part of macOS: nothing to download or remove.
+    private var appleRow: some View {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(VoiceEngineKind.appleSpeechAnalyzer.title(l10n: l10n))
+                Text(VoiceEngineKind.appleSpeechAnalyzer.detail(l10n: l10n))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            use(.appleSpeechAnalyzer)
+        }
+    }
+
+    @ViewBuilder
+    private func use(_ engine: VoiceEngineKind) -> some View {
+        if voiceEngine == engine {
+            Label(l10n.string("models.inUse", table: .settings), systemImage: "checkmark")
+                .foregroundStyle(.secondary)
+        } else {
+            Button(l10n.string("models.use", table: .settings)) { voiceEngine = engine }
+                .accessibilityLabel(l10n.format("models.use.label", table: .settings, engine.title(l10n: l10n)))
+        }
+    }
+
+    private func more(_ package: ModelPackage, status: ModelPackageStatus) -> some View {
+        Menu {
+            if status == .installed {
+                Button(l10n.string("models.remove", table: .settings), role: .destructive) { removing = package }
+                    .disabled(state.isDownloading)
+                Divider()
+            }
+            if package.kind == .voice {
+                Menu(l10n.string("models.languages", table: .settings)) {
+                    ForEach(parakeetLanguages, id: \.self) { Text($0) }
+                }
+            }
+            licenses(package)
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityLabel(l10n.format("models.more.label", table: .settings, title(package)))
+    }
+
+    /// What Parakeet TDT 0.6B v3 writes down, by name.
+    private var parakeetLanguages: [String] {
+        [
+            "bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de", "el", "hu", "it", "lv", "lt", "mt", "pl",
+            "pt", "ro", "ru", "sk", "sl", "es", "sv", "uk",
+        ]
+        .map { l10n.locale.localizedString(forLanguageCode: $0) ?? $0 }
+        .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
     @ViewBuilder
@@ -914,9 +1164,7 @@ private struct ModelsSections: View {
                 .disabled(status == .finishing)
                 .accessibilityLabel(l10n.format("models.pause.label", table: .settings, name))
         case .installed:
-            Button(l10n.string("models.remove", table: .settings)) { removing = package }
-                .disabled(state.isDownloading)
-                .accessibilityLabel(l10n.format("remove.label", table: .settings, name))
+            if let engine = package.kind.speechEngine { use(engine) }
         }
     }
 
@@ -953,13 +1201,15 @@ private struct ModelsSections: View {
                     }
                 }
             }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
         }
     }
 
     private func progressText(_ package: ModelPackage, received: Int64) -> String {
         var parts = [l10n.format("models.received", table: .settings, size(received), size(package.bytes))]
+        if state.downloadPhase == .retrying {
+            parts.append(l10n.string("models.retrying", table: .settings))
+            return parts.joined(separator: l10n.string("separator", table: .settings))
+        }
         let live = package.artifacts.compactMap { state.downloadProgress[$0.id] }.first {
             $0.received < ($0.total ?? 0)
         }
@@ -981,12 +1231,15 @@ private struct ModelsSections: View {
     }
 
     private func title(_ package: ModelPackage) -> String {
-        let key = switch package.kind {
-        case .language: "models.gemma"
-        case .voice: "models.parakeet"
-        case .tts: "models.kokoro"
+        if package.kind == .language, let version = package.artifacts.first?.version {
+            return l10n.string("models.gemma", table: .settings) + " " + version
         }
-        return l10n.string(key, table: .settings)
+        if let engine = package.kind.speechEngine { return engine.title(l10n: l10n) }
+        return l10n.string(package.kind == .tts ? "models.kokoro" : "models.gemma", table: .settings)
+    }
+
+    private func detail(_ package: ModelPackage) -> String {
+        package.kind.speechEngine?.detail(l10n: l10n) ?? l10n.string("models.\(package.id).detail", table: .settings)
     }
 
     private func size(_ bytes: Int64) -> String {

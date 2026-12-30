@@ -20,7 +20,8 @@ enum RequestGate {
     static let fillers: [[String]] = [
         ["and", "then"], ["that", "s"], ["let", "s"], ["all", "right"],
         ["okay"], ["ok"], ["yeah"], ["yes"], ["no"], ["um"], ["uh"], ["hmm"],
-        ["mm"], ["so"], ["well"], ["alright"],
+        ["mm"], ["so"], ["well"], ["alright"], ["mhm"], ["ah"], ["oh"], ["er"], ["erm"],
+        ["thank", "you"], ["thanks"], ["谢谢"], ["謝謝"],
         // Not "right" here: it opens real commands ("right click the file",
         // "right arrow"). It is a filler only as its own sentence ("Right.",
         // "Right, delete it") - see `acknowledgedRight`.
@@ -46,14 +47,12 @@ enum RequestGate {
         "going", "want", "need", "about", "with",
     ]
 
-    /// Phrase words: the keymap's three verb sets and the app names. A final
-    /// with none of them is a fragment, however long.
+    /// Only verbs and aliases are fixed. Running app names belong to the current index.
     private static let phraseWords: Set<String> = {
         var words = SkyfallCore.SELECTION_VERBS
             .union(SkyfallCore.OPERATION_VERBS)
             .union(SkyfallCore.KEYBOARD_VERBS)
         for key in SkyfallCore.AppIndex.aliases.keys { words.insert(key.lowercased()) }
-        for app in SkyfallCore.AppIndex.shared.apps { words.insert(app.name.lowercased()) }
         return words
     }()
 
@@ -83,6 +82,9 @@ enum RequestGate {
         return after.drop(while: { $0.isWhitespace || $0.isPunctuation })
     }
 
+    /// "嗯": what a recognizer for Chinese writes for a hum, and for some noises.
+    private static func isHum(_ word: String) -> Bool { word.allSatisfy { "嗯啊哦噢喔呃额額唉哎欸诶呀".contains($0) } }
+
     /// Only fillers: every word is an acknowledgement or hesitation.
     static func isFiller(_ text: String) -> Bool {
         let rest = stripPreamble(text)
@@ -93,7 +95,7 @@ enum RequestGate {
         while index < toks.count, let phrase = fillerAt(toks, index) {
             index += phrase.count
         }
-        return index == toks.count
+        return index == toks.count || toks[index...].allSatisfy(isHum)
     }
 
     /// A leading filler opens a longer utterance ("Okay. Let's open the
@@ -198,7 +200,9 @@ enum RequestGate {
     static func hasPhrase(_ text: String) -> Bool {
         if SkyfallCore.parseRequest(text) != nil { return true }
         let toks = tokens(text)
-        return toks.contains { phraseWords.contains($0) }
+        if toks.contains(where: phraseWords.contains) { return true }
+        let names = AppIndex.shared.lowercasedNames
+        return toks.contains(where: names.contains)
     }
 
     /// A fragment of a longer utterance: no request phrase, or it ends

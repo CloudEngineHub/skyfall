@@ -15,6 +15,7 @@ import Testing
         ("Rafraîchis cet onglet, s'il te plaît.", .reload),
         ("Agrandis la page", .zoomIn), ("Réduis la page", .zoomOut),
         ("Zoom arrière", .zoomOut), ("Taille réelle", .actualSize),
+        ("Pouvez-vous agrandir la page, merci.", .zoomIn),
         ("Ouvre la recherche dans la page", .find(text: "")),
     ])
     func commands(said: String, command: Command) {

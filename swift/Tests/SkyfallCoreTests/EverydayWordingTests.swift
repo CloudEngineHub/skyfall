@@ -33,6 +33,21 @@ import Testing
         #expect(try plan(task)?.confirmation == false)
     }
 
+    @Test("Closing a tab in Chinese presses cmd+w in a browser")
+    func chineseCloseTab() throws {
+        #expect(parseRequest("关闭页签") == .single(.closeTab))
+        #expect(parseRequest("关闭标签页") == .single(.closeTab))
+        #expect(parseRequest("关闭页面") == .single(.closeTab))
+        #expect(parseRequest("关闭当前页面") == .single(.closeTab))
+        #expect(parseRequest("關閉頁面") == .single(.closeTab))
+        #expect(parseRequest("关闭页签。") == .single(.closeTab))
+        #expect(try keys("关闭页签") == ["cmd+w"])
+        #expect(try keys("关闭页面") == ["cmd+w"])
+        let ego = FrontAppInfo(name: "ego lite", bundleId: "com.citrolabs.ego.lite")
+        #expect(try keys("关闭页签", front: ego) == ["cmd+w"])
+        #expect(try plan("关闭页签", front: ego)?.confirmation == false)
+    }
+
     @Test("Closing a named app window closes the current window", arguments: [
         "close Activity Monitor window", "close this Activity Monitor window",
         "close that Activity Monitor window", "close the Activity Monitor window",
@@ -192,6 +207,25 @@ import Testing
         #expect(parseRequest("press the blue button") == nil)
         #expect(keyComboFromReply("press return please") == nil)
         #expect(keyComboFromReply("⌘T") == KeyCombo(machine: "cmd+t"))
+    }
+
+    @Test("A key the model wrote down is pressed only when the request can mean it")
+    func inventedKeys() throws {
+        func allows(_ keys: String, _ task: String) throws -> Bool {
+            requestAllows(try #require(KeyCombo(machine: keys)), task: task)
+        }
+        for task in ["Thank you.", "嗯。", "谢谢。", "Yeah.", "The.", "Tomorrow maybe"] {
+            #expect(try !allows("return", task), "\(task)")
+        }
+        #expect(try !allows("cmd+q", "Bye."))
+        #expect(try !allows("cmd+d", "Eliminar"))
+        #expect(try allows("return", "hit the enter key"))
+        #expect(try allows("return", "naciśnij enter"))
+        #expect(try allows("return", "按回车"))
+        #expect(try allows("escape", "get out of this, cancel it"))
+        #expect(try allows("cmd+plus", "make the text larger"))
+        #expect(try allows("cmd+plus", "放大字体"))
+        #expect(try allows("7", "the 7 please"))
     }
 
     @Test("A no is not read as a command", arguments: ["don't close this tab", "No, don't close this tab please"])

@@ -27,6 +27,50 @@ extension Language {
                 "courrier": "mail", "navigateur": "safari", "calculette": "calculator", "meteo": "weather",
             ]
         ),
+        clicks: ClickWords(
+            before: CommandWords.each(
+                ["clique", "cliquez", "cliquer", "clic", "fais un clic", "faites un clic"], ["sur le", "sur la", "sur", ""]
+            ),
+            kinds: ["bouton", "lien", "onglet"]
+        ),
+        pointing: PointWords(
+            before: CommandWords.each(
+                ["montre-moi", "montre moi", "montrez-moi", "montrez moi"],
+                ["le bouton", "mon", "ma", "mes", "le", "la", "les"]
+            ),
+            endings: ["s'il te plaît", "s'il te plait", "s'il vous plaît", "s'il vous plait", "stp", "merci"],
+            joiners: ["et", "puis", "ensuite", "then", "and"]
+        ),
+        controlCommands: ControlWords(
+            commands: CommandWords(
+                openings: frenchPlease + ["peux-tu", "peux tu", "pouvez-vous", "pouvez vous"],
+                endings: frenchPlease + ["merci"],
+                whole: [:],
+                starts: [
+                    "click the button": ["clique sur le bouton", "cliquez sur le bouton", "cliquer sur le bouton"],
+                    "type": ["tape", "tapez", "taper"],
+                    "search for": ["cherche", "cherchez", "chercher"],
+                ],
+                // "Tape" can be English. A key, a destination or a second
+                // instruction is not part of the text to insert.
+                unchanged: CommandWords.each(["tape"], [
+                    "a", "an", "the", "it", "this", "that", "my", "your", "some", "up", "to", "on", "over",
+                ])
+                    + CommandWords.each(["tape", "tapez", "taper"], [
+                        "entrée", "entree", "retour", "enter", "tab", "tabulation", "espace", "la touche",
+                        "échap", "echap", "échappement", "echappement", "effacer", "supprimer", "suppr",
+                        "flèche", "fleche", "commande", "cmd", "contrôle", "controle", "ctrl", "option", "alt",
+                        "majuscule", "maj",
+                    ]),
+                fields: ["champ", "barre", "zone", "sur", "dans", "puis", "ensuite", "et", "pas", "then", "and"],
+                // "Tape Bonjour, envoie": the message is just "Bonjour".
+                otherVerbs: [
+                    "envoie", "envoyez", "envoyer", "valide", "validez", "valider", "clique", "cliquez", "cliquer",
+                    "appuie", "appuyez", "appuyer", "ouvre", "ouvrez", "ouvrir", "ferme", "fermez", "fermer",
+                ]
+            ),
+            please: frenchPlease
+        ),
         safety: SafetyWords(
             acts: [
                 // "Supprimés récemment" is a folder: whole words. Not
@@ -192,13 +236,10 @@ extension Language {
         let scroll = ["fais défiler", "faites défiler", "faire défiler", "défile", "défilez", "défiler"]
         let tab = ["passe à", "passez à", "passer à", "va à", "allez à", "aller à"]
         let open = ["ouvre", "ouvrez", "ouvrir", "lance", "lancez", "lancer"]
-        let please = [
-            "s'il te plaît", "s’il te plaît", "s'il vous plaît", "s’il vous plaît",
-            "s'il te plait", "s’il te plait", "s'il vous plait", "s’il vous plait", "stp", "svp",
-        ]
         return CommandWords(
-            openings: please + ["peux-tu", "peux tu", "pouvez-vous", "pouvez vous"],
-            endings: please + ["merci"],
+            // Phrasing already reads the openings in controlCommands for every request.
+            openings: [],
+            endings: frenchPlease + ["merci"],
             whole: [
                 "scroll down": each(scroll, ["vers le bas", "en bas"]),
                 "scroll up": each(scroll, ["vers le haut", "en haut"]),
@@ -241,6 +282,11 @@ extension Language {
         ["annuler", "annule", "annulez", "éliminer", "ignorer", "ignore", "abandonner", "abandonne"],
         ["les modifications", "mes modifications", "vos modifications", "les changements", "mes changements", "vos changements"]
     )
+
+    private static let frenchPlease = [
+        "s'il te plaît", "s’il te plaît", "s'il vous plaît", "s’il vous plaît",
+        "s'il te plait", "s’il te plait", "s'il vous plait", "s’il vous plait", "stp", "svp",
+    ]
 
     /// "Arrête", "non, attends", "annule ça, s'il te plaît". Only the whole
     /// phrase: "arrête la musique" and "annule l'envoi" ask for something.

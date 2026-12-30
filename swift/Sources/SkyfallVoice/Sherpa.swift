@@ -131,6 +131,8 @@ public func sherpaLibraryDirectory(_ libPath: URL) -> URL {
 public enum SherpaModel: String, CaseIterable {
     case moonshine
     case parakeet
+    case qwen3ASR
+    case peelListen
     case whisper
 }
 
@@ -196,6 +198,37 @@ public final class SherpaRecognizer {
             config.model_config.tokens = keep(
                 paths.tokens ?? dir.appendingPathComponent("tokens.txt")
             )
+        case .peelListen:
+            let dir = paths.directory
+            config.model_config.transducer.encoder = keep(dir.appendingPathComponent("encoder.int8.onnx"))
+            config.model_config.transducer.decoder = keep(dir.appendingPathComponent("decoder.int8.onnx"))
+            config.model_config.transducer.joiner = keep(dir.appendingPathComponent("joiner.int8.onnx"))
+            config.model_config.model_type = cStr("transducer")
+            config.model_config.tokens = keep(
+                paths.tokens ?? dir.appendingPathComponent("tokens.txt")
+            )
+            // What its authors measured it with.
+            config.decoding_method = cStr("modified_beam_search")
+            config.max_active_paths = 4
+        case .qwen3ASR:
+            config.feat_config.feature_dim = 128
+            config.model_config.qwen3_asr.conv_frontend = keep(
+                existing(["conv_frontend.onnx", "conv_frontend.int8.onnx"])
+            )
+            config.model_config.qwen3_asr.encoder = keep(
+                existing(["encoder.int8.onnx", "encoder.onnx"])
+            )
+            config.model_config.qwen3_asr.decoder = keep(
+                existing(["decoder.int8.onnx", "decoder.onnx"])
+            )
+            config.model_config.qwen3_asr.tokenizer = keep(
+                paths.directory.appendingPathComponent("tokenizer")
+            )
+            config.model_config.qwen3_asr.max_total_len = 512
+            config.model_config.qwen3_asr.max_new_tokens = 128
+            config.model_config.qwen3_asr.temperature = 0
+            config.model_config.qwen3_asr.top_p = 0.8
+            config.model_config.qwen3_asr.seed = 42
         case .whisper:
             config.model_config.whisper.encoder = keep(
                 existing(["base.en-encoder.int8.onnx", "base-encoder.int8.onnx", "base.en-encoder.onnx", "base-encoder.onnx"])
@@ -231,8 +264,10 @@ public final class SherpaRecognizer {
         // Parakeet mishears or drops words at the very edge of the audio, and
         // now and then writes English in another alphabet: give it silence on
         // both sides (with the longer lead-in, on real commands: 17.8 % ->
-        // 12.7 % and 16.9 % -> 14.5 % wrong words).
-        let edge = [Float](repeating: 0, count: model == .parakeet ? Self.edgeSilenceSamples : 0)
+        // 12.7 % and 16.9 % -> 14.5 % wrong words). Peel Listen needs at least
+        // one second of audio, which the same silence makes sure of.
+        let padded = model == .parakeet || model == .peelListen
+        let edge = [Float](repeating: 0, count: padded ? Self.edgeSilenceSamples : 0)
         return try (edge + samples + edge).withUnsafeBufferPointer { buffer in
             guard let base = buffer.baseAddress else { return "" }
             var stream: OpaquePointer?
@@ -246,8 +281,21 @@ public final class SherpaRecognizer {
             }
             defer { library.destroyOfflineRecognizerResult(result) }
             guard let text = result.pointee.text else { return "" }
-            return String(cString: text)
+            let transcript = String(cString: text)
+            switch model {
+            case .qwen3ASR: return Self.withoutQwenMarkup(transcript)
+            case .peelListen: return PeelText.written(transcript)
+            default: return transcript
+            }
         }
+    }
+
+    /// Qwen3-ASR answers "language English<asr_text>Cancel." and now and then
+    /// that head reaches the transcript, where it hides a spoken stop. Only
+    /// what follows the last marker was said.
+    static func withoutQwenMarkup(_ text: String) -> String {
+        guard let marker = text.range(of: "<asr_text>", options: .backwards) else { return text }
+        return String(text[marker.upperBound...])
     }
 }
 

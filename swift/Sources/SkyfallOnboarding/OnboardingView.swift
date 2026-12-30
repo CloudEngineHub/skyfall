@@ -389,6 +389,26 @@ public struct OnboardingRootView: View {
                     state.setIncludeVoice(true)
                     state.setVoiceEngine(.parakeet)
                 }
+                if !controller.lock.qwen3ASRStack.isEmpty {
+                    voiceChoice(
+                        title: string("voice.qwen3ASR.title"),
+                        detail: l10n.format("voice.qwen3ASR.detail", table: .onboarding, qwen3ASRDownloadSize),
+                        selected: state.includeVoice && state.voiceEngine == .qwen3ASR
+                    ) {
+                        state.setIncludeVoice(true)
+                        state.setVoiceEngine(.qwen3ASR)
+                    }
+                }
+                if !controller.lock.peelListenStack.isEmpty {
+                    voiceChoice(
+                        title: string("voice.peelListen.title"),
+                        detail: l10n.format("voice.peelListen.detail", table: .onboarding, peelListenDownloadSize),
+                        selected: state.includeVoice && state.voiceEngine == .peelListen
+                    ) {
+                        state.setIncludeVoice(true)
+                        state.setVoiceEngine(.peelListen)
+                    }
+                }
                 voiceChoice(
                     title: string("voice.apple.title"),
                     detail: string("voice.apple.detail"),
@@ -413,6 +433,24 @@ public struct OnboardingRootView: View {
                         artifactCard(artifact)
                     }
                 }
+            } else if state.includeVoice && state.voiceEngine == .qwen3ASR {
+                VStack(alignment: .leading, spacing: 7) {
+                    Text(string("voice.qwen3ASR.included"))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    ForEach(controller.lock.qwen3ASRStack) { artifact in
+                        artifactCard(artifact)
+                    }
+                }
+            } else if state.includeVoice && state.voiceEngine == .peelListen {
+                VStack(alignment: .leading, spacing: 7) {
+                    Text(string("voice.peelListen.included"))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    ForEach(controller.lock.peelListenStack) { artifact in
+                        artifactCard(artifact)
+                    }
+                }
             }
 
             if selectedArtifacts.contains(where: \.gated) {
@@ -430,6 +468,14 @@ public struct OnboardingRootView: View {
 
     private var voiceDownloadSize: String {
         DownloadFooter.sizeLabel(controller.lock.voice.reduce(Int64(0)) { $0 + $1.bytes }, l10n: l10n)
+    }
+
+    private var qwen3ASRDownloadSize: String {
+        DownloadFooter.sizeLabel(controller.lock.qwen3ASRStack.reduce(Int64(0)) { $0 + $1.bytes }, l10n: l10n)
+    }
+
+    private var peelListenDownloadSize: String {
+        DownloadFooter.sizeLabel(controller.lock.peelListenStack.reduce(Int64(0)) { $0 + $1.bytes }, l10n: l10n)
     }
 
     private func voiceChoice(
@@ -545,6 +591,7 @@ public struct OnboardingRootView: View {
     private var overallProgressLine: String {
         var parts = [l10n.format("download.progress", table: .onboarding, overallFraction * 100)]
         switch phase {
+        case .retrying: parts.append(string("download.retrying"))
         case .verifying: parts.append(string("download.verifying"))
         case .installing: parts.append(string("download.installing"))
         default:
