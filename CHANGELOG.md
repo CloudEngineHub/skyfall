@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Fix:** a web address keeps the case of its path, so a YouTube link opens the right video.
+  "Open report.pdf" is no longer a website, searches keep "&", "+" and "=", and addresses
+  such as localhost:3000 and 192.168.1.1 open.
 - **Fix:** "Make this window half as wide" says that Skyfall can't resize a window by an
   amount, instead of clicking the zoom button, which made it full screen.
 - **Finds more controls in Finder, Notes, System Settings, Calendar and Freeform:** Skyfall
