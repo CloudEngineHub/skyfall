@@ -33,7 +33,8 @@ extension Element {
 }
 
 /// Every command the app's menus offer now. The Apple menu is left out: it
-/// belongs to the system. Empty when the menus cannot be read in time.
+/// belongs to the system. Empty when the menus cannot be read in time, or an
+/// item does not answer.
 public func closedMenuCommands(pid: pid_t) -> [Element] {
     guard pid > 0, AXIsProcessTrusted() else { return [] }
     let app = AXUIElementCreateApplication(pid)
@@ -44,7 +45,7 @@ public func closedMenuCommands(pid: pid_t) -> [Element] {
     let deadline = WebAccessibility.nowMs() + menuBudgetMs
     var commands: [Element] = []
 
-    /// False when the time ran out.
+    /// False when the time ran out or an item did not answer.
     func read(_ menu: AXUIElement, path: [String], frame: CGRect, depth: Int) -> Bool {
         guard depth < 5, let children = axCopyAttribute(menu, "AXChildren").0 else { return true }
         let items = cfArrayElements(children).compactMap(axElement(of:))
@@ -52,6 +53,7 @@ public func closedMenuCommands(pid: pid_t) -> [Element] {
         for item in items {
             guard WebAccessibility.nowMs() < deadline else { return false }
             let attrs = axCopyAttributes(item, menuItemAttributes)
+            guard !attrs.isEmpty else { return false }
             guard cfToString(attrs["AXRole"]) == "AXMenuItem", let title = cfToString(attrs["AXTitle"]),
                 !title.isEmpty
             else { continue }
@@ -74,6 +76,7 @@ public func closedMenuCommands(pid: pid_t) -> [Element] {
 
     for title in cfArrayElements(titles).compactMap(axElement(of:)).dropFirst() {
         let attrs = axCopyAttributes(title, ["AXTitle", "AXPosition", "AXSize", "AXChildren"])
+        guard !attrs.isEmpty else { return [] }
         guard let name = cfToString(attrs["AXTitle"]), let position = axPoint(attrs["AXPosition"]),
             let size = axSize(attrs["AXSize"]),
             let menu = attrs["AXChildren"].map(cfArrayElements)?.first.flatMap(axElement(of:))
