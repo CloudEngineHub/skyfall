@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Connect T3 Code in Settings › Agents:** Skyfall detects T3 Code on this Mac and adds or
+  removes its `mcpServers.skyfall` stdio entry in `~/.t3/userdata/settings.json` (respecting
+  `T3CODE_HOME`), keeping unrelated settings and permissions untouched.
 - **Fix:** a web address keeps the case of its path, so a YouTube link opens the right video.
   "Open report.pdf" is no longer a website, searches keep "&", "+" and "=", and addresses
   such as localhost:3000 and 192.168.1.1 open.
